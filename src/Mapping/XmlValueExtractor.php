@@ -80,6 +80,9 @@ final class XmlValueExtractor
             $flatRowIndex = null;
             $row = [];
             $this->extractElement($child, $name, $row);
+            if ($name === 'Production' && (isset($row['Production/creator.source']) || isset($row['Production/creator.source.number']))) {
+                $this->alignCreatorSources($child, $row);
+            }
             $groups[$name][] = $row;
         }
 
@@ -89,6 +92,29 @@ final class XmlValueExtractor
             'error' => null,
             'repair' => $repair,
         ];
+    }
+
+    /**
+     * A number belongs only to the source immediately before it. Keep an empty
+     * slot for either missing field in the grouped row, leaving raw values intact.
+     * @param array<string, list<string>> $row
+     */
+    private function alignCreatorSources(DOMElement $production, array &$row): void
+    {
+        $sources = $numbers = [];
+        foreach ($production->childNodes as $field) {
+            if (!$field instanceof DOMElement) continue;
+            if ($field->localName === 'creator.source') {
+                $next = $field->nextElementSibling;
+                $sources[] = trim($field->textContent);
+                $numbers[] = $next?->localName === 'creator.source.number' ? trim($next->textContent) : '';
+            } elseif ($field->localName === 'creator.source.number' && $field->previousElementSibling?->localName !== 'creator.source') {
+                $sources[] = '';
+                $numbers[] = trim($field->textContent);
+            }
+        }
+        $row['Production/creator.source'] = $sources;
+        $row['Production/creator.source.number'] = $numbers;
     }
 
     /** @return array{DOMDocument, string|null} */

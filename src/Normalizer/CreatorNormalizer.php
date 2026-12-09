@@ -6,6 +6,32 @@ namespace App\Normalizer;
 
 final class CreatorNormalizer
 {
+    private const AUTHORITIES = [
+        'Wikidata' => ['https://www.wikidata.org/wiki/', '~^(?:wikidata|(?:https?://)?(?:www\.)?wikidata\.org/(?:wiki|entity)(?:/(Q\d+))?)/?$~iD'],
+        'VIAF' => ['https://viaf.org/viaf/', '~^(?:viaf|https?://(?:www\.)?viaf\.org/(?:en/)?viaf(?:/(\d+))?)/?$~iD'],
+        'RKDartists&' => ['https://rkd.nl/explore/artists/', '~^(?:rkd(?:artists&?)?|https?://(?:www\.)?rkd\.nl/(?:nl/)?(?:explore/)?artists(?:/(\d+))?)/?$~iD'],
+    ];
+
+    /** @return array{name: string, base: string, number: string}|null */
+    public function authority(string $source, string $number): ?array
+    {
+        foreach (self::AUTHORITIES as $name => [$base, $pattern]) {
+            if (!preg_match($pattern, $source, $match)) continue;
+            if (isset($match[1]) && $number !== '' && $number !== $match[1]) return null;
+
+            return ['name' => $name, 'base' => $base, 'number' => $match[1] ?? $number];
+        }
+
+        return null;
+    }
+
+    public function website(string $source): ?string
+    {
+        $url = str_starts_with($source, 'www.') ? 'https://'.$source : $source;
+
+        return preg_match('~^https?://~i', $url) && filter_var($url, FILTER_VALIDATE_URL) ? $url : null;
+    }
+
     /** Collapse duplicate dates, or compatible year/month/day variants, without guessing. */
     public function lifeDate(?string $value): ?string
     {

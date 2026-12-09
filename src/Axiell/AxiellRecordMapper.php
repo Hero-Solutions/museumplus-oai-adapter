@@ -294,11 +294,18 @@ final class AxiellRecordMapper
         // Both Mu.ZEE fixes use Title for the original and Titel_translation
         // for its alternatives. A Dutch translation is still a translation.
         $muzee = ($profile === AxiellProfile::Vkc ? $museum : $profile) === AxiellProfile::Muzee;
+        // Only these museum fixes keep unlabelled titles as alternatives
+        // without assigning a language based on their position.
+        $allowUnlabelled = in_array($profile, [AxiellProfile::Msk, AxiellProfile::Muzee], true);
         $rows = $this->titleRows($record, 'Vertaalde_titel::Titel_translation', 'title.translation');
         if ($rows === []) $rows = $this->titleRows($record, 'Vertaalde_titel::Title');
         $translations = [];
         foreach ($rows as $row) {
             if ($row['title'] === []) continue;
+            if ($allowUnlabelled && $row['title.language'] === []) {
+                $translations[] = $row;
+                continue;
+            }
             $language = $this->labelNormalizer->explicitTitleLanguage($row['title.language']);
             if ($language === null) {
                 $warnings[] = ['field' => 'Vertaalde_titel', 'message' => 'Translation omitted: missing, ambiguous or unsupported language label.'];
@@ -332,10 +339,10 @@ final class AxiellRecordMapper
 
         $dutchTitles = [];
         foreach ($translations as $row) {
-            $asTitle = !$muzee && $row['title.language'][0] === 'Nederlands';
+            $asTitle = !$muzee && ($row['title.language'][0] ?? null) === 'Nederlands';
             $children = [
                 ...$this->texts($asTitle ? 'title' : 'title.translation', $row['title']),
-                AxiellElement::text('title.language', $row['title.language'][0]),
+                ...$this->texts('title.language', $row['title.language']),
                 ...$this->texts('title.type', $row['title.type']),
                 ...$this->texts('title.notes', $row['title.notes']),
             ];
@@ -626,17 +633,8 @@ final class AxiellRecordMapper
             $creator = [
                 ...$this->texts('name', $row['name']),
                 ...$this->languageSlots('language_script', $row['creator.fr'], $row['creator.en']),
-                ...$this->creatorSources($row['creator.source'], $row['creator.source.number'], $isMsk),
-                ...$this->texts('url', $row['creator.url']),
+                ...$this->creatorSources($row, $isMsk),
             ];
-            if (!$isMsk) {
-                foreach ($row['creator.url'] as $url) {
-                    $url = str_starts_with($url, 'www.') ? 'https://'.$url : $url;
-                    if (preg_match('~^https?://~i', $url) === 1 && filter_var($url, FILTER_VALIDATE_URL) !== false) {
-                        $this->addNode($creator, 'Source', [AxiellElement::text('source', $url)]);
-                    }
-                }
-            }
             $dates = [];
             foreach (['birth', 'death'] as $event) {
                 $place = $event.'.place';
@@ -700,36 +698,55 @@ final class AxiellRecordMapper
         ]);
     }
 
-    private function creatorSources(array $sources, array $numbers, bool $msk): array
+    /**
+     * @param array<string, list<string>> $row
+     * @return list<AxiellElement>
+     */
+    private function creatorSources(array $row, bool $msk): array
     {
-        if (count($sources) !== count($numbers)) {
-            return [...$this->texts('source', $sources), ...$this->texts('source.number', $numbers)];
-        }
         $elements = [];
-        foreach ($sources as $index => $source) {
-            $number = $numbers[$index];
-            $base = str_ends_with($source, '/'.$number) ? substr($source, 0, -strlen($number)) : $source;
-            $kind = match (true) {
-                preg_match('~^(?:wikidata|(?:https?://)?(?:www\.)?wikidata\.org/wiki/?)$~iD', $base) === 1 => 'Wikidata',
-                preg_match('~^(?:viaf|https?://(?:www\.)?viaf\.org/(?:en/)?viaf/?)$~iD', $base) === 1 => 'VIAF',
-                preg_match('~^(?:rkd(?:artists&?)?|https?://(?:www\.)?rkd\.nl/(?:nl/)?(?:explore/)?artists/?)$~iD', $base) === 1 => 'RKDartists&',
-                default => null,
-            };
-            $base = match ($kind) {
-                'Wikidata' => 'https://www.wikidata.org/wiki/',
-                'VIAF' => 'https://viaf.org/viaf/',
-                'RKDartists&' => 'https://rkd.nl/explore/artists/',
-                default => $source,
-            };
-            // The Brugge/Mu.ZEE fixes also copy unrecognised Source values as URLs.
-            // Preserve other authority names and numbers without treating them as links.
-            $this->addNode($elements, $kind === null ? 'source.reference' : 'Source', [
-                AxiellElement::text('source', $msk ? ($kind ?? $source) : $base),
-                AxiellElement::text('source.number', $number),
-            ]);
+        $urls = $row['creator.url'];
+        $websites = [];
+        $pairs = [];
+        foreach ($row['creator.source'] as $index => $source) {
+            $pairs[] = [$source, $row['creator.source.number'][$index] ?? ''];
+        }
+        foreach ($urls as $url) {
+            $pairs[] = [$url, ''];
         }
 
-        return $elements;
+        foreach ($pairs as [$source, $number]) {
+            if ($source === '') {
+                $this->addText($elements, 'source.number', $number);
+                continue;
+            }
+            $authority = $this->creatorNormalizer->authority($source, $number);
+            $website = $number === '' ? $this->creatorNormalizer->website($source) : null;
+            if ($authority !== null && $authority['number'] !== '') {
+                $elements[$authority['base'].$authority['number']] = AxiellElement::node('Source', [
+                    AxiellElement::text('source', $msk ? $authority['name'] : $authority['base']),
+                    AxiellElement::text('source.number', $authority['number']),
+                ]);
+                if ($website !== null) {
+                    $urls[] = $source;
+                }
+            } elseif ($number !== '') {
+                // Other references must not be interpreted as website URLs by the fixes.
+                $this->addNode($elements, 'source.reference', [
+                    AxiellElement::text('source', $source),
+                    AxiellElement::text('source.number', $number),
+                ]);
+            } elseif ($authority === null && $website !== null) {
+                $urls[] = $source;
+                if (!$msk) {
+                    $websites[$website] = AxiellElement::node('Source', [AxiellElement::text('source', $website)]);
+                }
+            } elseif (!in_array($source, $row['creator.url'], true)) {
+                $this->addText($elements, 'source', $source);
+            }
+        }
+
+        return [...array_values($elements), ...$this->texts('url', array_unique($urls)), ...array_values($websites)];
     }
 
     private function addDepictedContent(array &$elements, RecordValues $record): void

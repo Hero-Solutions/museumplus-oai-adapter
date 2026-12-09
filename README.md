@@ -137,9 +137,25 @@ blijven ondersteund als `physical_description` ontbreekt. Er wordt nooit een
 omschrijving uit `material.notes` afgeleid. De afzonderlijke materiaaltermen
 en oorspronkelijke nota's blijven bij hun materiaal staan.
 
-In `TranslatedTitleTxt` is een eenduidig taallabel (NL/FR/EN/DE) vereist.
-Zonder bruikbaar label wordt de vertaling overgeslagen en gemeld. De adapter
-bewaart het titeltype en de opmerkingen bij de bijbehorende titel.
+Bij vervaardigers hoort `creator.source.number` bij de `creator.source` die er
+onmiddellijk voor staat binnen dezelfde `Production`. Een website zonder nummer
+verschuift de andere koppelingen dus niet. Bij een volledige Wikidata-, VIAF- of
+RKD-link kan het nummer ook in de URL zelf staan. Bij tegenstrijdige nummers
+bewaart de adapter beide waarden als `source.reference`.
+
+Losse websites mogen in `creator.source` of in het oudere `creator.url` staan.
+De uitvoer behoudt de bestaande veldnamen per museum, ook in de VKC-set.
+
+In `TranslatedTitleTxt` herkent de adapter Nederlandse, Franse, Engelse en
+Duitse taallabels. Hij bewaart het titeltype en de opmerkingen bij de titel.
+Tegenstrijdige of niet-ondersteunde labels worden gemeld en de bijbehorende
+vertaling wordt overgeslagen.
+
+Ontbreekt het taallabel of is het leeg, dan krijgen de eigen Datahubs van
+Mu.ZEE en MSK Gent de vertaling zonder `title.language`. Hun bestaande fixes
+nemen deze titel op als `alternate` zonder eigen taalcode. Voor Musea Brugge
+en VKC slaat de adapter zulke vertalingen over en meldt hij ze, omdat hun
+fixes de taal anders uit de volgorde kunnen afleiden.
 
 Bij **Mu.ZEE** blijft de oorspronkelijke titel in `Title`, ongeacht de taal.
 Ook een Nederlandse vertaling blijft in `Titel_translation`. Titels uit

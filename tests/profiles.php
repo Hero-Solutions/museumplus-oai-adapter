@@ -35,10 +35,11 @@ foreach (AxiellProfile::cases() as $profile) {
         check($x->evaluate('string(/record/'.$path.')') !== '', 'Field lost in '.$profile->value.': '.$path);
     }
     check($x->evaluate('count(/record/Production[creator/name="Maker B"]/creator.role)') === 0.0, 'Creator role shifted.');
-    check($x->evaluate('count(/record/Titel_translation)') === 2.0, 'Unlabelled translation retained or labelled translation lost.');
-    check($x->evaluate('string(/record/Titel_translation[1]/title.language)') === 'Frans' && $x->evaluate('string(/record/Titel_translation[2]/title.language)') === 'Engels', 'Known language aliases not normalized.');
-    check($x->evaluate('count(/record/Titel_translation[title.translation="Unlabelled title"])') === 0.0, 'Unlabelled title would trigger a Catmandu position fallback.');
-    check($x->evaluate('count(/record/Current_location/current_location/op)') === 3.0 && count($warnings) === 2, 'Location or title omissions not reported.');
+    $allowUnlabelled = in_array($profile, [AxiellProfile::Msk, AxiellProfile::Muzee], true);
+    check($x->evaluate('count(/record/Titel_translation)') === ($allowUnlabelled ? 3.0 : 2.0), 'Unexpected translation count.');
+    check($x->evaluate('string(/record/Titel_translation[1]/title.language)') === 'Frans' && $x->evaluate('string(/record/Titel_translation[last()]/title.language)') === 'Engels', 'Known language aliases not normalized.');
+    check($x->evaluate('count(/record/Titel_translation[2][title.translation="Unlabelled title" and not(title.language)])') === ($allowUnlabelled ? 1.0 : 0.0), 'Unlabelled title handled incorrectly for destination.');
+    check($x->evaluate('count(/record/Current_location/current_location/op)') === 3.0 && count($warnings) === ($allowUnlabelled ? 1 : 2), 'Location or title omissions not reported.');
     check($x->evaluate('count(/record/Documentation)') === 2.0 && $x->evaluate('string(/record/Documentation[1]/documentation.title/Author/author.name)') === 'Auteur A', 'Documentation missing.');
     check($x->evaluate('count(/record/Documentation[2]/documentation.title/Author)') === 0.0, 'Documentation author shifted.');
     check($x->evaluate('string(/record/Documentation[2]/documentation.title/Publisher/year_of_publication)') === '2020', 'Publication year lost.');

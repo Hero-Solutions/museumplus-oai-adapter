@@ -5,6 +5,87 @@ declare(strict_types=1);
 require __DIR__.'/mapping.php';
 
 use App\Axiell\AxiellProfile;
+use App\Mapping\XmlValueExtractor;
+
+$fragment = (new XmlValueExtractor())->extractFromFragment(<<<'XML'
+    <Production>
+      <creator.source>Wikidata</creator.source>
+      <creator.role>artist</creator.role>
+      <creator.source.number>unpaired</creator.source.number>
+      <creator.source>VIAF</creator.source>
+      <creator.source.number>123</creator.source.number>
+    </Production>
+    XML);
+$group = $fragment['groups']['Production'][0];
+check($group['Production/creator.source'] === ['Wikidata', '', 'VIAF'], 'Source crossed an intervening field.');
+check($group['Production/creator.source.number'] === ['', 'unpaired', '123'], 'Number crossed an intervening field.');
+check($fragment['values']['Production/creator.source'] === ['Wikidata', 'VIAF']
+    && $fragment['values']['Production/creator.source.number'] === ['unpaired', '123'], 'Raw source values changed.');
+
+foreach ([AxiellProfile::Msk, AxiellProfile::Muzee, AxiellProfile::Brugge] as $museum) {
+    $institution = match ($museum) {
+        AxiellProfile::Msk => 'Museum voor Schone Kunsten Gent',
+        AxiellProfile::Muzee => 'Mu.ZEE, Kunstmuseum aan zee',
+        AxiellProfile::Brugge => 'Musea Brugge',
+    };
+    foreach ([$museum, AxiellProfile::Vkc] as $profile) {
+        $fields = [
+            'MuseumTxt' => '<institution.name>'.$institution.'</institution.name>',
+            'CreatorTxt' => <<<'XML'
+                <Production>
+                  <creator>Maker A</creator>
+                  <creator.source>www.example.invalid</creator.source>
+                  <creator.source>https://www.wikidata.org/wiki/</creator.source><creator.source.number>Q123</creator.source.number>
+                  <creator.source>https://example.invalid/artist</creator.source>
+                  <creator.source>http://viaf.org/viaf/</creator.source><creator.source.number>456</creator.source.number>
+                  <creator.source>https://rkd.nl/explore/artists/</creator.source><creator.source.number>789</creator.source.number>
+                </Production>
+                <Production>
+                  <creator>Maker B</creator>
+                  <creator.source>https://www.wikidata.org/wiki/Q321</creator.source>
+                  <creator.source>https://viaf.org/en/viaf/654/</creator.source>
+                  <creator.source>https://rkd.nl/artists/987</creator.source>
+                  <creator.url>https://example.invalid/legacy</creator.url>
+                  <creator.url>https://viaf.org/en/viaf/654/</creator.url>
+                </Production>
+                XML,
+        ];
+        [$x] = mapped($fields, $profile);
+        $msk = $museum === AxiellProfile::Msk;
+        $a = '/record/Production[1]/creator';
+        $b = '/record/Production[2]/creator';
+        foreach ([
+            [$msk ? 'Wikidata' : 'https://www.wikidata.org/wiki/', 'Q123', 'Q321'],
+            [$msk ? 'VIAF' : 'https://viaf.org/viaf/', '456', '654'],
+            [$msk ? 'RKDartists&' : 'https://rkd.nl/explore/artists/', '789', '987'],
+        ] as [$source, $first, $second]) {
+            check($x->evaluate('string('.$a.'/Source[source="'.$source.'"]/source.number)') === $first, 'Website displaced a creator identifier.');
+            check($x->evaluate('string('.$b.'/Source[source="'.$source.'"]/source.number)') === $second, 'Full authority URL was not recognised.');
+        }
+        check($x->evaluate('count('.$a.'/Source[source.number] | '.$b.'/Source[source.number])') === 6.0, 'Lost or duplicated a numbered creator source.');
+        check($x->evaluate('count('.$a.'/url)') === 2.0 && $x->evaluate('string('.$b.'/url)') === 'https://example.invalid/legacy', 'Current or legacy creator website lost.');
+        check($x->evaluate('count('.$b.'/url)') === 4.0 && $x->evaluate('count('.$b.'/url[.="https://www.wikidata.org/wiki/Q321"])') === 1.0, 'Lost or duplicated a standalone URL.');
+        check($x->evaluate('count('.$a.'/Source[source="https://www.example.invalid" and not(source.number)])') === ($msk ? 0.0 : 1.0), 'Wrong museum website mapping.');
+    }
+}
+
+[$x] = mapped(['CreatorTxt' => <<<'XML'
+    <Production>
+      <creator>Maker</creator>
+      <creator.source>Wikidata</creator.source>
+      <creator.source>VIAF</creator.source><creator.source.number>123</creator.source.number>
+      <creator.source.number>orphan</creator.source.number>
+      <creator.source>Other</creator.source><creator.source.number>456</creator.source.number>
+      <creator.source>https://rkd.nl/artists/12</creator.source><creator.source.number>34</creator.source.number>
+      <creator.source>RKD</creator.source><creator.source.number/>
+      <creator.source>https://viaf.org/viaf/123</creator.source>
+    </Production>
+    XML]);
+check($x->evaluate('count(/record/Production/creator/Source)') === 1.0, 'Invented, mismatched or duplicated an authority link.');
+check($x->evaluate('string(/record/Production/creator/Source/source.number)') === '123', 'Lost the valid VIAF pair.');
+check($x->evaluate('count(/record/Production/creator/source.reference[source="Other" and source.number="456"])') === 1.0, 'Unknown authority pair lost.');
+check($x->evaluate('count(/record/Production/creator/source.reference[source="https://rkd.nl/artists/12" and source.number="34"])') === 1.0, 'Conflicting identifiers must stay unlinked.');
+check($x->evaluate('count(/record/Production/creator/source.number[.="orphan"])') === 1.0, 'Unpaired number lost or attached to the wrong source.');
 
 foreach ([AxiellProfile::Muzee, AxiellProfile::Vkc] as $profile) {
     $museum = ['MuseumTxt' => '<institution.name>Mu.ZEE, Kunstmuseum aan zee</institution.name>'];
@@ -24,10 +105,12 @@ foreach ([AxiellProfile::Muzee, AxiellProfile::Vkc] as $profile) {
 
     [$x] = mapped($museum + [
         'TitleTxt_nl' => '<Title><title>Original</title><title.language>nl</title.language></Title><Title><title>Series</title><title.type>Reekstitel</title.type></Title>',
-        'TranslatedTitleTxt' => '<Titel_translation><title.translation>Vertaling</title.translation><title.language>nl</title.language></Titel_translation>',
+        'TranslatedTitleTxt' => '<Titel_translation><title.translation>Vertaling</title.translation><title.language>nl</title.language></Titel_translation>'
+            .'<Titel_translation><title.translation>La Tempête</title.translation></Titel_translation>',
     ], $profile);
     check($x->evaluate('count(/record/Title/title)') === 2.0 && $x->evaluate('string(/record/Title[2]/title)') === 'Series', 'Mu.ZEE title order or series title changed.');
     check($x->evaluate('count(/record/Titel_translation[title.translation="Vertaling" and title.language="Nederlands"])') === 1.0, 'Dutch translation promoted based on language.');
+    check($x->evaluate('count(/record/Titel_translation[title.translation="La Tempête" and not(title.language)])') === ($profile === AxiellProfile::Muzee ? 1.0 : 0.0), 'Unlabelled Mu.ZEE title must only reach the museum set.');
 }
 
 foreach ([AxiellProfile::Msk, AxiellProfile::Brugge, AxiellProfile::Vkc] as $profile) {
@@ -54,9 +137,10 @@ foreach ([AxiellProfile::Msk, AxiellProfile::Brugge, AxiellProfile::Vkc] as $pro
 }
 
 foreach (AxiellProfile::cases() as $profile) {
+    $allowUnlabelled = in_array($profile, [AxiellProfile::Msk, AxiellProfile::Muzee], true);
     [$x, $warnings] = mapped([
         'TitleTxt_nl'=>'<Title><title>Hoofdtitel</title><title.language>nl</title.language></Title>',
-        'TranslatedTitleTxt'=>'<Titel_translation><title.translation>Niet publiceren</title.translation></Titel_translation>'
+        'TranslatedTitleTxt'=>'<Titel_translation><title.translation>Zonder taal</title.translation><title.type>Variant</title.type><title.notes>Toelichting</title.notes></Titel_translation>'
             .'<Titel_translation><title.translation>English first</title.translation><title.language>en</title.language><title.type>alternatieve titel</title.type></Titel_translation>'
             .'<Titel_translation><title.translation>Deutscher Titel</title.translation><title.language>de</title.language></Titel_translation>'
             .'<Titel_translation><title.translation>Dubbelzinnig</title.translation><title.language>fr</title.language><title.language>en</title.language></Titel_translation>'
@@ -66,13 +150,18 @@ foreach (AxiellProfile::cases() as $profile) {
             .'<Titel_translation><title.translation>Titre français</title.translation><title.language>Franstalige titel</title.language></Titel_translation>',
     ], $profile);
     check($x->evaluate('string(/record/Title/title)') === 'Hoofdtitel', 'Primary Dutch title lost.');
-    check($x->evaluate('count(/record/Titel_translation)') === 3.0 && count($warnings) === 5, 'Unsafe title languages retained or not reported.');
-    foreach (['Engels','Duits','Frans'] as $i=>$language) {
-        check($x->evaluate('string(/record/Titel_translation['.($i+1).']/title.language)') === $language, 'A title language was inferred from position.');
+    check($x->evaluate('count(/record/Titel_translation)') === ($allowUnlabelled ? 5.0 : 3.0), 'Incorrect translations for the destination profile.');
+    check(count($warnings) === ($allowUnlabelled ? 3 : 5), 'Unexpected warnings for missing, ambiguous or unsupported title languages.');
+    if ($allowUnlabelled) {
+        check($x->evaluate('count(/record/Titel_translation[1][title.translation="Zonder taal" and title.type="Variant" and title.notes="Toelichting" and not(title.language)])') === 1.0, 'Unlabelled title lost its order or metadata, or received an invented language.');
+        check($x->evaluate('count(/record/Titel_translation[title.translation="Leeg label" and not(title.language)])') === 1.0, 'Blank language must be treated as missing.');
     }
-    check($x->evaluate('string(/record/Titel_translation[1]/title.type)') === 'alternatieve titel', 'Title type moved during filtering.');
+    foreach (['Engels','Duits','Frans'] as $i=>$language) {
+        check($x->evaluate('string(/record/Titel_translation[title.language]['.($i+1).']/title.language)') === $language, 'A title language was inferred from position.');
+    }
+    check($x->evaluate('string(/record/Titel_translation[title.translation="English first"]/title.type)') === 'alternatieve titel', 'Title type moved during filtering.');
     [$x] = mapped(['TranslatedTitleTxt'=>'<Title><title>Legacy English</title><title.language>en</title.language></Title><Title><title>No label</title></Title>'], $profile);
-    check($x->evaluate('count(/record/Titel_translation)') === 1.0 && $x->evaluate('string(/record/Titel_translation/title.language)') === 'Engels', 'Old export format bypassed language validation.');
+    check($x->evaluate('count(/record/Titel_translation)') === ($allowUnlabelled ? 2.0 : 1.0) && $x->evaluate('string(/record/Titel_translation/title.language)') === 'Engels', 'Old export format bypassed language validation.');
 
     [$x] = mapped([
         'TitleTxt_nl' => '<Title><title>Without label</title></Title>'
@@ -139,7 +228,7 @@ foreach (AxiellProfile::cases() as $profile) {
     check($x->evaluate('string(/record/Dimension[1]/dimension.notes)') === 'duur 24 min. 2 sec.', 'Duration notes lost.');
     check($x->evaluate('count(/record/Dimension[2]/dimension.type)') === 0.0 && $x->evaluate('string(/record/Dimension[3]/dimension.type)') === 'breedte', 'Unknown measurement type guessed or explicit source type overwritten.');
 }
-echo "PASS: explicit title languages only; grouped life places and relations; full measurements; multiple authors/styles in all four profiles\n";
+echo "PASS: title languages per destination; grouped life places and relations; full measurements; multiple authors/styles in all four profiles\n";
 
 $revised = [
     'CollectionTxt' => <<<'XML'
