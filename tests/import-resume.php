@@ -569,23 +569,25 @@ check($requests === [[0, 5], [0, 2], [0, 1], [1, 1], [2, 2], [4, 4], [8, 5], [13
 check(count($db->tables['records']) === 15, 'Recovery to an odd batch size lost records.');
 fwrite(STDOUT, "PASS: gradual recovery is capped at the configured batch size, including odd sizes\n");
 
-// Retain the verified Axiell identity during a full import, in both output views.
+// The former Axiell number of S-40 can now be an unrelated MuseumPlus ID.
 $known = '<Object><priref>26245498</priref>'
     .'<MuseumTxt>&lt;institution.name>Museum voor Schone Kunsten Gent&lt;/institution.name></MuseumTxt>'
     .'<WebPublicationTxt>&lt;webpublication>Extranet&lt;/webpublication>&lt;webpublication>VKC datahub&lt;/webpublication></WebPublicationTxt>'
     .'<NumberTxt>&lt;object_number>S-40&lt;/object_number></NumberTxt></Object>';
 $db = database();
-runImport($db, static fn (): MockResponse => new MockResponse('<ObjectList>'.$known.'</ObjectList>'));
+runImport($db, static fn (): MockResponse => new MockResponse('<ObjectList>'.$known.'<Object><priref>310000001</priref></Object></ObjectList>'));
 $row = $db->tables['records']['test:26245498'];
-check($row['axiell_priref'] === '310000001' && $row['publish_msk'] === 1 && $row['publish_vkc'] === 1, 'Full import lost the known identity or museum/VKC pair.');
+check($row['axiell_priref'] === '26245498' && $row['publish_msk'] === 1 && $row['publish_vkc'] === 1, 'Full import lost the MuseumPlus ID or museum/VKC pair.');
+check($db->tables['records']['test:310000001']['axiell_priref'] === '310000001', 'Unrelated MuseumPlus ID was remapped.');
 foreach (['oai_xml', 'oai_xml_native'] as $column) {
     $xml = new DOMDocument(); $xml->loadXML($row[$column], LIBXML_NONET);
-    check($xml->getElementsByTagName('priref')->item(0)?->textContent === '310000001', 'Imported profile changed the Axiell priref.');
+    check($xml->getElementsByTagName('priref')->item(0)?->textContent === '26245498', 'Imported profile changed the MuseumPlus ID.');
 }
+echo "PASS: full import uses MuseumPlus IDs in both views without legacy number collisions\n";
+
 $db = database();
-runImport($db, static fn (): MockResponse => new MockResponse('<ObjectList>'.$known.'<Object><priref>310000001</priref></Object></ObjectList>'), [], 'Duplicate Axiell priref');
-check(array_keys($db->tables['records']) === ['test:old'] && $db->tables['records_import'] === [] && $db->tables['museumplus_import_state'][1]['next_offset'] === 0, 'Axiell identity collision replaced records or advanced the checkpoint.');
-echo "PASS: full import retains known Axiell identities in both views; collisions roll back the batch\n";
+runImport($db, static fn (): MockResponse => batch(['123', '123']), [], 'Duplicate key');
+check(array_keys($db->tables['records']) === ['test:old'] && $db->tables['records_import'] === [] && $db->tables['museumplus_import_state'][1]['next_offset'] === 0, 'Duplicate MuseumPlus ID replaced records or advanced the checkpoint.');
 
 // The raw response is the byte-exact source; mapped Object XML is only a convenience copy.
 $testArchive = App\Tests\Support\temporaryRawArchive();

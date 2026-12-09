@@ -54,7 +54,7 @@ Na controle van het aantal bronrecords vervangt één atomische tabelwissel de
 actieve dataset. Tot dan blijft de API de huidige dataset lezen. Daarna wordt
 de oude tabel `records_rebuild_old` verwijderd.
 
-Raw bestanden, bron-XML, bestaande identifiers, `records_import` en de
+Raw bestanden, bron-XML, `records_import` en de
 importvoortgang blijven behouden. Ingetrokken vlaggen verdwijnen uit de
 OAI-uitvoer, ook als geen enkel bronrecord nog gepubliceerd mag worden.
 Een volledig lege brontabel wordt geweigerd.
@@ -73,6 +73,9 @@ stagingrecords, die onvolledig kunnen zijn.
 
 Gebruik `/oai`, met `metadataPrefix=oai_adlib`.
 
+De `priref` is in alle sets het MuseumPlus-ID van het object. Een wijziging
+van het inventarisnummer of de bewaarinstelling verandert dit nummer niet.
+
 | Set | Identifier |
 | --- | --- |
 | `mskObj` | `mskobj:<priref>` |
@@ -86,9 +89,22 @@ Volg daarna de `resumptionToken` met alleen dezelfde `verb` en de token.
 Ook `Identify`, `ListSets`, `ListMetadataFormats` en `ListIdentifiers` zijn beschikbaar.
 GET, POST en datumfilters worden ondersteund.
 
-Inhoud komt uitsluitend uit MuseumPlus. De Axiell-referentie bewaart alleen de
-koppeling met bestaande OAI-identifiers. Oude vertalingen, thesaurusnummers,
-materiaalomschrijvingen en veldinterpretaties worden niet meer aangevuld.
+### Eenmalige overstap van Axiell-identifiers
+
+Herbouw de opgeslagen records met `php bin/console app:rebuild-museumplus-records --replace`
+of laat de volgende volledige import afronden. Bij de tabelwissel krijgen de
+OAI-headers en de XML tegelijk de nieuwe identifiers. De bestaande kolom
+`axiell_priref` indexeert het nummer in de gepubliceerde XML. Er is geen
+nieuwe databasemigratie nodig.
+
+Start daarna per set een volledige ophaling. De adapter biedt geen aliassen
+voor oude nummers en meldt de vervallen identifiers niet als verwijderd.
+Controleer afnemers die de adapter-ID zelf bewaren. De Datahub-fixes blijven
+de publieke LIDO-identifiers uit de dataPID afleiden.
+
+### Mapping
+
+De objectgegevens komen uit MuseumPlus.
 De afzonderlijk ingestelde FR/EN-namen van MSK Gent blijven behouden.
 De adapter koppelt de geleverde FR/EN-termen en bronverwijzingen aan de juiste
 termen en vervaardigers. Bibliografische gegevens blijven bij hun publicatie.
@@ -121,11 +137,23 @@ blijven ondersteund als `physical_description` ontbreekt. Er wordt nooit een
 omschrijving uit `material.notes` afgeleid. De afzonderlijke materiaaltermen
 en oorspronkelijke nota's blijven bij hun materiaal staan.
 
-Vertaalde titels worden alleen opgenomen met een herkenbaar, eenduidig
-taallabel (NL/FR/EN/DE). Zonder bruikbaar label worden ze overgeslagen en gemeld;
-de adapter leidt de taal nooit af uit de positie. De Brugge-museumfix verwerkt
-maar één Nederlandse titel: een expliciete NL-vertaling komt daarom vooraan.
-De oorspronkelijke titel blijft daarnaast in de adapter-XML bewaard.
+In `TranslatedTitleTxt` is een eenduidig taallabel (NL/FR/EN/DE) vereist.
+Zonder bruikbaar label wordt de vertaling overgeslagen en gemeld. De adapter
+bewaart het titeltype en de opmerkingen bij de bijbehorende titel.
+
+Bij **Mu.ZEE** blijft de oorspronkelijke titel in `Title`, ongeacht de taal.
+Ook een Nederlandse vertaling blijft in `Titel_translation`. Titels uit
+`TitleTxt_nl` met het expliciete type `Alternatieve titel` en een herkenbare
+taal komen na de bestaande vertalingen. Dit geldt ook voor Mu.ZEE in VKC.
+De bestaande museumfix geeft die vermeldingen als alternatieven door. De
+VKC-fix gebruikt voor Franse, Engelse en Duitse vertalingen een voorkeurstitel
+per taal.
+
+Bij **MSK Gent en Musea Brugge** gaan expliciet Franse, Engelse en Duitse
+titels uit `TitleTxt_nl` mee bij de vertalingen. De overige titels blijven in
+`Title`. Een Nederlandse vertaling komt eveneens in `Title`. Voor de eigen
+Datahub van Musea Brugge komt die vooraan omdat de museumfix maar één
+Nederlandse titel verwerkt.
 
 Voor beschrijvingen van MSK Gent gebruiken de eigen datahub en VKC de taal van
 elke beschrijving. Zonder taalcode krijgen de eerste vier teksten in MuseumPlus
@@ -151,12 +179,10 @@ al in de opgeslagen raw XML aanwezig is.
 
 De paginering selecteert eerst de pagina-ID's via de database-index en haalt in
 dezelfde query alleen de benodigde XML-versie voor die pagina op. `ListIdentifiers`
-leest alleen de headers. Volgorde, identifiers en resumptionTokens blijven gelijk;
-deze optimalisatie vereist geen migratie, import of heropbouw.
+leest alleen de headers.
 
-Een gecontroleerde match met de oude Axiell-export behoudt de bestaande priref.
-Anders wordt het MuseumPlus-ID gebruikt. Voor herkende instellingen bepaalt
-`WebPublicationTxt/webpublication` de ontsluiting:
+Voor herkende instellingen bepaalt `WebPublicationTxt/webpublication` in
+welke sets het object verschijnt.
 
 | Vlag | OAI-set |
 | --- | --- |
@@ -206,16 +232,12 @@ volgende standaardimport automatisch opnieuw. Voor een onmiddellijke import
 voer je zelf `php bin/console app:import-museumplus-records --env=prod` uit.
 Heropbouwen haalt ontbrekende bronrecords niet alsnog op.
 
-Instellingsgroepen staan in `config/museum-groups.php`. Bewaar en deploy ook
-`config/axiell-reference.json` en `config/axiell-reference.jsonl`: deze behouden
-de gecontroleerde oude identifiers en veldinterpretaties.
+Instellingsgroepen staan in `config/museum-groups.php`.
 
 De MSK-configuratie bevat vaste Franse en Engelse instellingsnamen. Beide
 verschijnen in `mskObj` en de VKC-versie als `institution.name/language_script`,
 eerst Frans en dan Engels, zoals de bestaande Catmandu-fixes verwachten.
-MSK-periodes krijgen in beide versies de bekende Franse en Engelse vertalingen
-uit het Axiell-woordenboek als `production.period/notes`, in dezelfde taalvolgorde.
-Voor onbekende periodes worden geen vertalingen verzonnen.
+De adapter neemt periodevertalingen over als MuseumPlus ze aanlevert.
 Herbouw na uitrol de opgeslagen records en laat de pipeline opnieuw ophalen.
 
 Samengestelde afmetingen worden in alle vier de sets opgesplitst: bijvoorbeeld
@@ -252,16 +274,16 @@ Oude records zonder raw koppeling gebruiken bij heropbouwen hun opgeslagen
 
 Bij uitrol voert de operator ontbrekende migraties uit:
 `php bin/console doctrine:migrations:migrate --no-interaction`.
-De eerdere migraties voor setprofielen, Axiell-identifiers en raw koppelingen
+De eerdere migraties voor setprofielen, de priref-index en raw koppelingen
 blijven nodig. Een herstelmigratie maakt ontbrekende importtabellen opnieuw aan,
 ook als de eerdere migraties al geregistreerd zijn. Bestaande gegevens blijven behouden.
 
 ## Lokaal testen
 
-`php -n -d allow_url_fopen=0 tests/run.php` draait elf suites met lokale fixtures
+`php -n -d allow_url_fopen=0 tests/run.php` draait de tests met lokale fixtures
 en mocks, zonder applicatiekernel, echte database of API-aanvragen.
 
 De losse dump/exportcommando’s, gedeeltelijke importopties en ongebruikte
 MSK-inventarislijst zijn verwijderd. De OAI-API gebruikt alleen bovenstaand
 contract; extra `oai_adlib_*`-prefixen, `msk_gent` en interne adapter-ID-aliases
-zijn vervallen. De bestaande Axiell-identifiers blijven behouden.
+zijn vervallen.

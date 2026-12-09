@@ -18,6 +18,16 @@ final class LabelNormalizer
         };
     }
 
+    /** @param list<string> $labels */
+    public function explicitTitleLanguage(array $labels): ?string
+    {
+        $languages = array_unique(array_map($this->titleLanguage(...), $labels));
+        if (count($languages) !== 1) return null;
+
+        $language = reset($languages);
+        return in_array($language, ['Nederlands', 'Frans', 'Engels', 'Duits'], true) ? $language : null;
+    }
+
     /** @param non-empty-list<string> $labels */
     public function descriptionLanguageCode(array $labels): string
     {

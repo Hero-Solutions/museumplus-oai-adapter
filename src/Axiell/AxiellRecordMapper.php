@@ -21,14 +21,9 @@ final class AxiellRecordMapper
         private readonly DimensionNormalizer $dimensionNormalizer,
         private readonly LabelNormalizer $labelNormalizer,
         private readonly DigitalReferenceValidator $digitalReferenceValidator = new DigitalReferenceValidator(),
-        private readonly AxiellReference $reference = new AxiellReference(),
         private readonly MuseumGroups $museumGroups = new MuseumGroups(),
     ) {
     }
-
-    public function referenceFingerprint(): string { return $this->reference->fingerprint(); }
-
-    public function priref(RecordValues $record): string { return $this->reference->priref($record); }
 
     public function map(RecordValues $record, AxiellProfile $profile = AxiellProfile::Vkc): AxiellRecord
     {
@@ -38,7 +33,7 @@ final class AxiellRecordMapper
         $sourceInstitution = $this->first($record, 'Naam_bewaarinstelling::institution.name');
 
         $this->addText($elements, 'object_number', $this->first($record, 'Objectnummer::object_number'));
-        $this->addText($elements, 'priref', $this->priref($record));
+        $this->addText($elements, 'priref', $record->sourceIdentifier);
         $this->addNode($elements, 'institution.name', [
             AxiellElement::text('name', $museum === null ? $sourceInstitution : $this->museumGroups->name($museum)),
             // Existing MSK fixes interpret language_script by position: French, then English.
@@ -50,7 +45,7 @@ final class AxiellRecordMapper
         $this->addCollections($elements, $record, $sourceInstitution ?? ($museum === null ? null : $this->museumGroups->name($museum)));
         $this->addObjectCategory($elements, $record);
         $this->addObjectNames($elements, $record);
-        $this->addTitles($elements, $record, $warnings, $profile);
+        $this->addTitles($elements, $record, $warnings, $profile, $museum);
         $this->addDescriptions($elements, $record, $profile);
         $workPids = $this->addDigitalReferences($elements, $record, $warnings);
         $this->addCurrentLocations($elements, $record, $warnings);
@@ -294,61 +289,74 @@ final class AxiellRecordMapper
     /**
      * @param list<AxiellElement> $elements
      */
-    private function addTitles(array &$elements, RecordValues $record, array &$warnings, AxiellProfile $profile): void
+    private function addTitles(array &$elements, RecordValues $record, array &$warnings, AxiellProfile $profile, ?AxiellProfile $museum): void
     {
-        $titles = $this->rows($record, [
-            'title' => 'Titel_nl::Title/title',
-            'title.type' => 'Titel_nl::Title/title.type',
-            'title.language' => 'Titel_nl::Title/title.language',
-            'title.notes' => 'Titel_nl::Title/title.notes',
-        ]);
+        // Both Mu.ZEE fixes use Title for the original and Titel_translation
+        // for its alternatives. A Dutch translation is still a translation.
+        $muzee = ($profile === AxiellProfile::Vkc ? $museum : $profile) === AxiellProfile::Muzee;
+        $rows = $this->titleRows($record, 'Vertaalde_titel::Titel_translation', 'title.translation');
+        if ($rows === []) $rows = $this->titleRows($record, 'Vertaalde_titel::Title');
+        $translations = [];
+        foreach ($rows as $row) {
+            if ($row['title'] === []) continue;
+            $language = $this->labelNormalizer->explicitTitleLanguage($row['title.language']);
+            if ($language === null) {
+                $warnings[] = ['field' => 'Vertaalde_titel', 'message' => 'Translation omitted: missing, ambiguous or unsupported language label.'];
+                continue;
+            }
+            $row['title.language'] = [$language];
+            $translations[] = $row;
+        }
+
+        $titles = $this->titleRows($record, 'Titel_nl::Title');
         $notes = $this->values($record, 'Titel_opmerkingen::title.notes');
+        $hasTitle = false;
         foreach ($titles as $title) {
             if (count($titles) === 1) $title['title.notes'] = array_values(array_unique([...$title['title.notes'], ...$notes]));
+            $language = $this->labelNormalizer->explicitTitleLanguage($title['title.language']);
+            $alternative = $muzee
+                ? in_array('alternatieve titel', array_map('strtolower', $title['title.type']), true)
+                : $language !== 'Nederlands';
+            if ($title['title'] !== [] && $language !== null && $alternative) {
+                $title['title.language'] = [$language];
+                if (!in_array($title, $translations, true)) $translations[] = $title;
+                continue;
+            }
+            if ($title['title'] !== []) $hasTitle = true;
             $children = [];
             foreach ($title as $name => $values) $children = [...$children, ...$this->texts($name, $values)];
             $this->addNode($elements, 'Title', $children);
         }
         // Unscoped notes must not be assigned to an arbitrary repeated title.
         if (count($titles) !== 1 && $notes !== []) $this->addNode($elements, 'Title', $this->texts('title.notes', $notes));
-        $rows = $this->rows($record, [
-            'title.translation' => 'Vertaalde_titel::Titel_translation/title.translation',
-            'title.language' => 'Vertaalde_titel::Titel_translation/title.language',
-            'title.type' => 'Vertaalde_titel::Titel_translation/title.type',
-        ]);
-        // Older exports used Title; do not mix the optional fields of different rows.
-        if ($rows === []) $rows = $this->rows($record, [
-            'title.translation' => 'Vertaalde_titel::Title/title',
-            'title.language' => 'Vertaalde_titel::Title/title.language',
-            'title.type' => 'Vertaalde_titel::Title/title.type',
-        ]);
+
         $dutchTitles = [];
-        foreach ($rows as $row) {
-            if ($row['title.translation'] === []) continue;
-            $languages = array_values(array_unique(array_map($this->labelNormalizer->titleLanguage(...), $row['title.language'])));
-            // The unchanged fixes otherwise guess FR/EN/DE from the position of a row.
-            if (count($languages) !== 1 || !in_array($languages[0], ['Nederlands', 'Frans', 'Engels', 'Duits'], true)) {
-                $warnings[] = ['field' => 'Vertaalde_titel', 'message' => 'Translation omitted: missing, ambiguous or unsupported language label.'];
-                continue;
-            }
-            if ($languages[0] === 'Nederlands') {
-                $this->addNode($dutchTitles, 'Title', [
-                    ...$this->texts('title', $row['title.translation']),
-                    AxiellElement::text('title.language', 'Nederlands'),
-                    ...$this->texts('title.type', $row['title.type']),
-                ]);
-                continue;
-            }
-            $this->addNode($elements, 'Titel_translation', [
-                ...$this->texts('title.translation', $row['title.translation']),
-                AxiellElement::text('title.language', $languages[0]),
+        foreach ($translations as $row) {
+            $asTitle = !$muzee && $row['title.language'][0] === 'Nederlands';
+            $children = [
+                ...$this->texts($asTitle ? 'title' : 'title.translation', $row['title']),
+                AxiellElement::text('title.language', $row['title.language'][0]),
                 ...$this->texts('title.type', $row['title.type']),
-            ]);
+                ...$this->texts('title.notes', $row['title.notes']),
+            ];
+            if ($asTitle) $this->addNode($dutchTitles, 'Title', $children);
+            else $this->addNode($elements, 'Titel_translation', $children);
         }
-        // Brugge's museum fix uses only the first Dutch Title. An explicitly
-        // labelled Dutch translation takes that slot; original titles stay in XML.
-        $elements = $profile === AxiellProfile::Brugge
+        // Brugge prefers the explicit Dutch translation. Elsewhere it comes
+        // first only when the remaining Title rows contain no actual title.
+        $elements = $profile === AxiellProfile::Brugge || !$hasTitle
             ? [...$dutchTitles, ...$elements] : [...$elements, ...$dutchTitles];
+    }
+
+    /** @return list<array<string, list<string>>> */
+    private function titleRows(RecordValues $record, string $group, string $textField = 'title'): array
+    {
+        return $this->rows($record, [
+            'title' => $group.'/'.$textField,
+            'title.type' => $group.'/title.type',
+            'title.language' => $group.'/title.language',
+            'title.notes' => $group.'/title.notes',
+        ]);
     }
 
     /**

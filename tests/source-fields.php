@@ -6,6 +6,53 @@ require __DIR__.'/mapping.php';
 
 use App\Axiell\AxiellProfile;
 
+foreach ([AxiellProfile::Muzee, AxiellProfile::Vkc] as $profile) {
+    $museum = ['MuseumTxt' => '<institution.name>Mu.ZEE, Kunstmuseum aan zee</institution.name>'];
+    [$x, $warnings] = mapped($museum + [
+        'TitleTxt_nl' => '<Title><title>La Caille</title><title.language>fr</title.language><title.type>originele titel</title.type></Title>'
+            .'<Title><title>La Prostarnée</title><title.language>fr</title.language><title.type>Alternatieve titel</title.type></Title>'
+            .'<Title><title>Celle qui est sur les genoux</title><title.language>fr</title.language><title.type>Alternatieve titel</title.type></Title>',
+        'TitleNotesTxt' => '<title.notes>de geknielde</title.notes>',
+        'TranslatedTitleTxt' => '<Titel_translation><title.translation>De kwartel</title.translation><title.language>nl</title.language></Titel_translation>',
+    ], $profile);
+    check($warnings === [], 'Unexpected Mu.ZEE title warning.');
+    check($x->evaluate('count(/record/Title/title)') === 1.0 && $x->evaluate('string(/record/Title[1]/title)') === 'La Caille', 'Mu.ZEE original title displaced.');
+    check($x->evaluate('count(/record/Title[title.language="fr" and title.type="originele titel"])') === 1.0, 'Original title metadata lost.');
+    check($x->evaluate('string(/record/Titel_translation[1]/title.translation)') === 'De kwartel', 'Dutch translation must stay the first alternative.');
+    check($x->evaluate('count(/record/Titel_translation[title.language="Frans" and title.type="Alternatieve titel"])') === 2.0, 'Explicit alternatives lost or promoted to main titles.');
+    check($x->evaluate('count(/record/Title[not(title) and title.notes="de geknielde"])') === 1.0, 'Unassigned note was lost or attached to the wrong title.');
+
+    [$x] = mapped($museum + [
+        'TitleTxt_nl' => '<Title><title>Original</title><title.language>nl</title.language></Title><Title><title>Series</title><title.type>Reekstitel</title.type></Title>',
+        'TranslatedTitleTxt' => '<Titel_translation><title.translation>Vertaling</title.translation><title.language>nl</title.language></Titel_translation>',
+    ], $profile);
+    check($x->evaluate('count(/record/Title/title)') === 2.0 && $x->evaluate('string(/record/Title[2]/title)') === 'Series', 'Mu.ZEE title order or series title changed.');
+    check($x->evaluate('count(/record/Titel_translation[title.translation="Vertaling" and title.language="Nederlands"])') === 1.0, 'Dutch translation promoted based on language.');
+}
+
+foreach ([AxiellProfile::Msk, AxiellProfile::Brugge, AxiellProfile::Vkc] as $profile) {
+    [$x, $warnings] = mapped([
+        'TitleTxt_nl' => '<Title><title>Warmth Seeking Skeletons</title><title.language>EN</title.language><title.type>Alternatieve titel</title.type><title.notes>Variant</title.notes></Title>'
+            .'<Title><title>Geraamten die zich willen warmen</title><title.language>nl</title.language></Title>'
+            .'<Title><title>Ohne Titel</title><title.language>de</title.language><title.language>Duits</title.language></Title>',
+        'TranslatedTitleTxt' => '<Titel_translation><title.translation>Skeletons Trying to Warm Themselves</title.translation><title.language>Engels</title.language></Titel_translation>'
+            .'<Titel_translation><title.translation>Ohne Titel</title.translation><title.language>de</title.language></Titel_translation>',
+    ], $profile);
+    check($warnings === [], 'Explicit title languages raised a warning.');
+    check($x->evaluate('count(/record/Title)') === 1.0 && $x->evaluate('string(/record/Title/title)') === 'Geraamten die zich willen warmen', 'Foreign title displaced the Dutch title.');
+    check($x->evaluate('count(/record/Titel_translation)') === 3.0, 'Lost a title or duplicated the same translation from both fields.');
+    check($x->evaluate('string(/record/Titel_translation[1]/title.translation)') === 'Skeletons Trying to Warm Themselves', 'Existing English translation was displaced.');
+    check($x->evaluate('count(/record/Titel_translation[title.translation="Warmth Seeking Skeletons" and title.language="Engels" and title.type="Alternatieve titel" and title.notes="Variant"])') === 1.0, 'English title lost its type, note or language.');
+    check($x->evaluate('count(/record/Titel_translation[title.translation="Ohne Titel" and title.language="Duits"])') === 1.0, 'Equivalent German language labels were not recognised.');
+
+    [$x] = mapped([
+        'TitleTxt_nl' => '<Title><title>Seul titre</title><title.language>fr</title.language></Title>',
+        'TitleNotesTxt' => '<title.notes>Toelichting</title.notes>',
+    ], $profile);
+    check($x->evaluate('count(/record/Title)') === 0.0, 'Invented a Dutch title.');
+    check($x->evaluate('count(/record/Titel_translation[title.translation="Seul titre" and title.language="Frans" and title.notes="Toelichting"])') === 1.0, 'Note lost when moving the only title.');
+}
+
 foreach (AxiellProfile::cases() as $profile) {
     [$x, $warnings] = mapped([
         'TitleTxt_nl'=>'<Title><title>Hoofdtitel</title><title.language>nl</title.language></Title>',
@@ -26,6 +73,13 @@ foreach (AxiellProfile::cases() as $profile) {
     check($x->evaluate('string(/record/Titel_translation[1]/title.type)') === 'alternatieve titel', 'Title type moved during filtering.');
     [$x] = mapped(['TranslatedTitleTxt'=>'<Title><title>Legacy English</title><title.language>en</title.language></Title><Title><title>No label</title></Title>'], $profile);
     check($x->evaluate('count(/record/Titel_translation)') === 1.0 && $x->evaluate('string(/record/Titel_translation/title.language)') === 'Engels', 'Old export format bypassed language validation.');
+
+    [$x] = mapped([
+        'TitleTxt_nl' => '<Title><title>Without label</title></Title>'
+            .'<Title><title>Ambiguous</title><title.language>fr</title.language><title.language>de</title.language></Title>'
+            .'<Title><title>Unknown</title><title.language>unknown</title.language></Title>',
+    ], $profile);
+    check($x->evaluate('count(/record/Title/title)') === 3.0 && $x->evaluate('count(/record/Titel_translation)') === 0.0, 'Guessed a translation without an unambiguous supported language.');
 
     [$x] = mapped([
         'CreatorTxt'=>'<Production><creator>Maker A</creator><birth.place>Testplaats A</birth.place><birth.place.lref>place-a</birth.place.lref><creator.role>schilder</creator.role><creator.qualifier>naar</creator.qualifier></Production>'

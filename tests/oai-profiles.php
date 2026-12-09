@@ -96,7 +96,7 @@ check($x->evaluate('string(/o:OAI-PMH/o:request/@resumptionToken)') === $token, 
 $x = callOai(['verb'=>'ListRecords','metadataPrefix'=>'oai_adlib','set'=>'vkc']);
 check($x->evaluate('count(//o:metadata/o:record/o:institution.name/o:name)') === 100.0, 'VKC shape changed.');
 
-// The same object has a native and a VKC item, retaining its Axiell priref.
+// The museum and VKC headers use the same object ID with different prefixes.
 foreach (['mskObj','musea_brugge','muzee','vkc'] as $set) {
     $x = callOai(['verb'=>'ListRecords','metadataPrefix'=>'oai_adlib','set'=>$set]);
     $id = $x->evaluate('string(//o:header/o:identifier)');
@@ -196,7 +196,7 @@ foreach (['mskObj'=>'Museum voor Schone Kunsten Gent','musea_brugge'=>'Musea Bru
             ->setDatestamp(new DateTimeImmutable($row['datestamp']))->setPublicationSets($actualSets)
             ->setOaiXml($row['oai_xml'])->setOaiXmlNative($row['oai_xml_native']);
         foreach (AxiellProfile::cases() as $profile) {
-            $identifier = $profile->identifier($row['axiell_priref']);
+            $identifier = $profile->identifier((string) $id);
             $allowed = in_array($profile->value, $expectedSets, true);
             if ($allowed) $expectedIds[$profile->value][] = $identifier;
             foreach (['GetRecord','ListMetadataFormats'] as $verb) {
@@ -204,6 +204,9 @@ foreach (['mskObj'=>'Museum voor Schone Kunsten Gent','musea_brugge'=>'Musea Bru
                 if ($verb === 'GetRecord') $params['metadataPrefix'] = 'oai_adlib';
                 $x = callOai($params);
                 check($x->evaluate('string(//o:error/@code)') === ($allowed ? '' : 'idDoesNotExist'), 'Direct lookup bypassed publication flags: '.$identifier);
+                if ($allowed && $verb === 'GetRecord') {
+                    check($x->evaluate('string(//o:metadata/o:record/o:priref)') === (string) $id, 'GetRecord did not return the MuseumPlus ID.');
+                }
             }
         }
     }

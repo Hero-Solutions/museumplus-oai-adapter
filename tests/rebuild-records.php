@@ -216,20 +216,19 @@ echo "PASS: completed-import rebuild, revised export aliases, native profiles an
 
 $known = sourceRow(26245498, 'Museum voor Schone Kunsten Gent');
 $known['museumplus_xml'] = str_replace('INV-26245498', 'S-40', $known['museumplus_xml']);
-$db = database([$known]);
-runRebuild($db);
+$known['axiell_priref'] = '310000001';
+$known['oai_xml'] = $known['oai_xml_native'] = '<record><priref>310000001</priref></record>';
+$db = database([]);
+$db->tables['records'] = [$known['id'] => $known];
+runRebuild($db, ['--replace'=>true], useDefaultSource: true);
 $rebuilt = $db->tables['records']['current:26245498'];
-check($rebuilt['axiell_priref'] === '310000001', 'Known Axiell identity was not indexed during rebuild.');
+check($rebuilt['axiell_priref'] === '26245498', 'Rebuild kept the old Axiell identifier.');
 foreach (['oai_xml','oai_xml_native'] as $column) {
     $doc = new DOMDocument(); $doc->loadXML($rebuilt[$column], LIBXML_NONET);
-    check($doc->getElementsByTagName('priref')->item(0)?->textContent === '310000001', 'Known Axiell identity differs between formats.');
+    check($doc->getElementsByTagName('priref')->item(0)?->textContent === '26245498', 'Rebuilt XML does not use the MuseumPlus ID.');
 }
-check($rebuilt['museumplus_xml'] === $known['museumplus_xml'], 'Identity preservation changed source XML.');
-$db = database([$known, sourceRow(310000001)]);
-$before = $db->tables;
-runRebuild($db, [], 'Failed rebuilding MuseumPlus');
-check(sourceTablesUnchanged($db, $before) && !$db->locked, 'Rebuild priref collision changed source tables.');
-echo "PASS: retained Axiell identity indexed in both formats; collision rollback preserves source\n";
+check($rebuilt['museumplus_xml'] === $known['museumplus_xml'], 'Rebuilding the identifier changed source XML.');
+echo "PASS: rebuild replaces the legacy priref in the index and both XML profiles\n";
 
 // Prefer the full original response over the convenience Object column.
 $rawRows = [sourceRow(901), sourceRow(902, 'Museum voor Schone Kunsten Gent'), sourceRow(903, 'Mu.ZEE, Kunstmuseum aan zee')];

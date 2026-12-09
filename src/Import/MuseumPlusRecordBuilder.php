@@ -21,7 +21,7 @@ final readonly class MuseumPlusRecordBuilder
 
     public function mappingVersion(): string
     {
-        return 'profiles-20261120-msk-description-languages:'.$this->publicationSelector->fingerprint().':'.$this->mapper->referenceFingerprint();
+        return 'profiles-20261209-title-roles:'.$this->publicationSelector->fingerprint();
     }
 
     /** @param (callable(array{field: string, message: string}): void)|null $onWarning
@@ -55,7 +55,8 @@ final readonly class MuseumPlusRecordBuilder
         return [
             'museumplus_id' => $record->museumplusId,
             'raw_response_id' => $record->rawResponseId,
-            'axiell_priref' => $this->mapper->priref($record->values),
+            // Publish the indexed OAI identifier and the matching XML in the same table swap.
+            'axiell_priref' => $record->museumplusId,
             'oai_identifier' => $identifierPrefix.$record->museumplusId,
             'set_spec' => $setSpec,
             'datestamp' => $date,

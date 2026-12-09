@@ -190,7 +190,7 @@ final class OaiPmhController
     private function publicIdentifier(?string $priref, AxiellProfile $profile): string
     {
         if ($priref === null || $priref === '') {
-            throw new OaiPmhException('cannotDisseminateFormat', 'The Axiell identifiers must first be rebuilt from saved source records.');
+            throw new OaiPmhException('cannotDisseminateFormat', 'Rebuild the OAI identifiers from the saved MuseumPlus records first.');
         }
 
         return $profile->identifier($priref);
