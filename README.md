@@ -117,6 +117,20 @@ termen en vervaardigers. Bibliografische gegevens blijven bij hun publicatie.
 Inscripties kunnen alleen een type bevatten. Tentoonstellingsorganisatoren en
 -plaatsen blijven bij hun tentoonstelling.
 
+**Tijdelijke aanvulling van Iconclass-codes.** Voor de migratie uit EiZ bevat
+[`config/iconclass-fallback.csv`](config/iconclass-fallback.csv) 8.083 gecontroleerde
+koppelingen uit de oude Axiell- en LIDO-exports. De adapter vult alleen een ontbrekende
+code aan als museum, MuseumPlus-ID, inventarisnummer, motieftype en trefwoord
+overeenkomen. Het trefwoord moet binnen dat motieftype eenduidig zijn. De vergelijking
+gebruikt dezelfde witruimte als de XML-uitvoer. De publicatieselectie blijft bij MuseumPlus.
+
+Een bestaande Iconclass-code uit MuseumPlus heeft voorrang, ook `0`. Bij een
+gecombineerde verwijzing blijft het AAT-nummer gekoppeld aan AAT. De 30
+tegenstrijdige koppelingen voor *kat* zijn uitgesloten. De tabel voegt geen
+vertalingen toe. De Datahub-fixes bepalen welke codes en vertalingen in LIDO komen.
+Verhoog bij een wijziging van de tabel de mappingversie en
+[herbouw de opgeslagen records](#heropbouwen-na-een-mappingwijziging).
+
 De ongewijzigde Brugge- en Mu.ZEE-fixes gebruiken bij sommige termen een parallelle
 lijst met ID's voor groepering. Alleen daarvoor maakt de adapter korte, ondoorzichtige
 codes van 16 hexadecimale tekens, zonder prefix. Ze zijn stabiel per museum, veld en

@@ -34,7 +34,7 @@ final readonly class AxiellElement
         return $children === [] ? null : new self($name, null, $children);
     }
 
-    private static function clean(?string $value): ?string
+    public static function clean(?string $value): ?string
     {
         if ($value === null) {
             return null;

@@ -22,6 +22,7 @@ final class AxiellRecordMapper
         private readonly LabelNormalizer $labelNormalizer,
         private readonly DigitalReferenceValidator $digitalReferenceValidator = new DigitalReferenceValidator(),
         private readonly MuseumGroups $museumGroups = new MuseumGroups(),
+        private readonly IconclassFallback $iconclassFallback = new IconclassFallback(),
     ) {
     }
 
@@ -80,8 +81,9 @@ final class AxiellRecordMapper
         $this->addText($elements, 'edition', $this->first($record, 'Editie::edition'));
         $this->addText($elements, 'print_state', $this->first($record, 'PrintState::print_state'));
         $this->addText($elements, 'credit_line', $this->first($record, 'CreditLine::credit_line'));
-        $this->addGeneralMotifs($elements, $record);
-        $this->addSpecificMotifs($elements, $record);
+        $fallback = $this->iconclassFallback->forRecord($museum, $record);
+        $this->addGeneralMotifs($elements, $record, $fallback['general'] ?? []);
+        $this->addSpecificMotifs($elements, $record, $fallback['specific'] ?? []);
         $this->addDepictedContent($elements, $record);
         $this->addObjectRelations($elements, $record);
         $this->addDocumentation($elements, $record);
@@ -957,7 +959,7 @@ final class AxiellRecordMapper
         return $this->museumGroups->profile($record) === AxiellProfile::Msk;
     }
 
-    private function addSpecificMotifs(array &$elements, RecordValues $record): void
+    private function addSpecificMotifs(array &$elements, RecordValues $record, array $fallback): void
     {
         $group = 'Term_motief_specifiek::Content_motif_specific';
         $rows = $this->rows($record, [
@@ -968,24 +970,57 @@ final class AxiellRecordMapper
         if ($rows === []) {
             $rows = $this->rows($record, $this->termPaths('Term_motief_specifiek::content.motif.specific', 'content.motif.specific'));
         }
-        foreach ($rows as $row) {
+        foreach ($this->withIconclassFallback($rows, $fallback) as $row) {
             if ($row['term'] !== []) {
                 $elements[] = $this->termElement('content.motif.specific', $row, $this->texts('broader_term', $row['broader_term'] ?? []));
             }
         }
     }
 
-    private function addGeneralMotifs(array &$elements, RecordValues $record): void
+    private function addGeneralMotifs(array &$elements, RecordValues $record, array $fallback): void
     {
         $field = 'content.motif.general';
-        foreach ($this->rows($record, $this->termPaths('Term_motief_algemeen::'.$field, $field)) as $row) {
+        $rows = $this->rows($record, $this->termPaths('Term_motief_algemeen::'.$field, $field));
+        foreach ($this->withIconclassFallback($rows, $fallback) as $row) {
             if ($row['term'] !== []) {
                 $codes = array_any($row['source'], static fn (string $source): bool => self::vocabularySource($source) === self::ICONCLASS)
-                    ? $this->texts('term.code', $row['term.number'])
+                    ? $this->texts('term.code', $row['term.code'] ?? $row['term.number'])
                     : [];
                 $elements[] = $this->termElement($field, $row, $codes);
             }
         }
+    }
+
+    /** Only fill a unique motif with no identifiers other than explicitly attributed AAT numbers. */
+    private function withIconclassFallback(array $rows, array $fallback): array
+    {
+        if ($fallback === []) return $rows;
+
+        $matches = [];
+        foreach ($rows as $index => $row) {
+            foreach ($row['term'] as $label) {
+                $term = AxiellElement::clean($label);
+                if (isset($fallback[$term])) $matches[$term][] = $index;
+            }
+        }
+        foreach ($matches as $term => $indices) {
+            if (count($indices) !== 1) continue;
+            $index = $indices[0];
+            $row = $rows[$index];
+            if (count($row['term']) !== 1) continue;
+
+            $sources = array_map(self::vocabularySource(...), $row['source']);
+            if (array_diff($sources, [self::ICONCLASS, self::AAT]) !== []) continue;
+            if ($row['term.number'] !== [] && (!in_array(self::AAT, $sources, true)
+                || !array_all($row['term.number'], static fn (string $id): bool => preg_match('/^300\d{6}$/D', $id) === 1))) {
+                continue;
+            }
+            if (!in_array(self::ICONCLASS, $sources, true)) $rows[$index]['source'][] = self::ICONCLASS;
+            $rows[$index]['term.number'][] = $fallback[$term];
+            $rows[$index]['term.code'] = [$fallback[$term]];
+        }
+
+        return $rows;
     }
 
     /** @return array<string, string> */

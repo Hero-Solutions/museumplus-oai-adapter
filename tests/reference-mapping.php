@@ -90,3 +90,52 @@ check($x->evaluate('string(/record/Material/material.notes)') === 'Arches ets op
 $x = mapFixture(extraFields: ['MaterialDescriptionTxt' => '<material_description>Current explicit display</material_description>']);
 check($x->evaluate('string(/record/material_description)') === 'Current explicit display', 'Explicit material display lost.');
 echo "PASS: MuseumPlus IDs, source translations, term keys and material descriptions\n";
+
+$msk = 'Museum voor Schone Kunsten Gent';
+$easel = static fn (string $references): string => '<Content_motif_specific>'
+    .'<content.motif.specific>schildersezel</content.motif.specific>'
+    .'<content.motif.specific.en>easel</content.motif.specific.en>'
+    .'<broader_term>atelier</broader_term>'.$references.'</Content_motif_specific>';
+$mixed = '<source>https://iconclass.org/</source><source>http://vocab.getty.edu/aat/</source><term.number>300079638</term.number>';
+foreach ([AxiellProfile::Msk, AxiellProfile::Vkc] as $profile) {
+    $x = mapFixture('26043039', '2019-VO-recto', $msk, profile: $profile, extraFields: [
+        'MotifSpecificTxt' => $easel($mixed),
+    ]);
+    $path = '/record/content.motif.specific';
+    check($x->evaluate('count('.$path.'/source)') === 2.0 && $x->evaluate('count('.$path.'/source.unlinked)') === 0.0, 'Unpaired or duplicate source.');
+    check($x->evaluate('string('.$path.'/source[1])') === 'http://vocab.getty.edu/page/aat/' && $x->evaluate('string('.$path.'/term.number[1])') === '300079638', 'AAT link changed.');
+    check($x->evaluate('string('.$path.'/source[2])') === 'http://iconclass.org/' && $x->evaluate('string('.$path.'/term.number[2])') === '48C5151', 'Missing Iconclass fallback.');
+    check($x->evaluate('string('.$path.'/notes[2])') === 'easel' && $x->evaluate('string('.$path.'/broader_term)') === 'atelier', 'Motif context changed.');
+}
+foreach (['0', '48C9999'] as $code) {
+    $x = mapFixture('26043039', '2019-VO-recto', $msk, extraFields: [
+        'MotifSpecificTxt' => $easel($mixed.'<term.number>'.$code.'</term.number>'),
+    ]);
+    check($x->evaluate('count('.$path.'/term.number)') === 2.0 && $x->evaluate('string('.$path.'/term.number[2])') === $code, 'Current code must take priority.');
+}
+foreach ([
+    ['999', '2019-VO-recto', $msk, $easel('')],
+    ['26043039', 'changed', $msk, $easel('')],
+    ['26043039', '2019-VO-recto', 'Musea Brugge', $easel('')],
+    ['26043039', '2019-VO-recto', $msk, str_replace('schildersezel', 'ezel', $easel(''))],
+    ['26043039', '2019-VO-recto', $msk, $easel('').$easel('<source>Iconclass</source>')],
+    ['26043039', '2019-VO-recto', $msk, $easel('<term.number>45A</term.number>')],
+] as [$id, $number, $institution, $motifs]) {
+    $x = mapFixture($id, $number, $institution, extraFields: [
+        'MotifSpecificTxt' => $motifs,
+        'MotifGeneralTxt' => '<content.motif.general>schildersezel</content.motif.general>',
+    ]);
+    check($x->evaluate('count(//term.number[.="48C5151"] | //term.code[.="48C5151"])') === 0.0, 'Ambiguous or unrelated motif received a code.');
+}
+$x = mapFixture('26043037', '2019-UF', $msk, extraFields: [
+    'MotifSpecificTxt' => '<Content_motif_specific><content.motif.specific>rivier,  stroom</content.motif.specific></Content_motif_specific>',
+    'MotifGeneralTxt' => '<content.motif.general>landschappen</content.motif.general>',
+]);
+check($x->evaluate('string(/record/content.motif.specific/term.number)') === '25H213', 'Whitespace normalization differs from the exported label.');
+check($x->evaluate('string(/record/content.motif.general/term.code)') === '25H', 'Missing general motif code.');
+$topography = ['MotifGeneralTxt' => '<content.motif.general>topografie</content.motif.general>'];
+$x = mapFixture('26589215', '0000.GRO0410.I', extraFields: $topography);
+check($x->evaluate('string(/record/content.motif.general/term.code)') === '49I' && $x->evaluate('count(/record/content.motif.general.lref)') === 0.0, 'VKC Iconclass list must stay nested without local keys.');
+$x = mapFixture('26589215', '0000.GRO0410.I', profile: AxiellProfile::Brugge, extraFields: $topography);
+check($x->evaluate('string(/record/content.motif.general.term.code)') === '49I' && $x->evaluate('count(/record/content.motif.general.lref)') === 1.0, 'Brugge must retain the flat local term and key.');
+echo "PASS: Iconclass fallback, exact work and motif matching, source priority and AAT pairing\n";
