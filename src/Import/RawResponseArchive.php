@@ -42,12 +42,19 @@ final class RawResponseArchive
         try {
             $response = $client->request('POST', $url, $options);
             $entry['http_status'] = $response->getStatusCode();
+            $headers = $response->getHeaders(false);
+            $length = $headers['content-length'][0] ?? '';
+            $entry['content_length'] = ctype_digit($length) ? (int) $length : null;
+            $entry['content_encoded'] = strtolower($headers['content-encoding'][0] ?? 'identity') !== 'identity';
             foreach ($client->stream($response) as $chunk) {
                 $content = $chunk->getContent();
                 $this->write($handle, $content);
                 $entry['bytes'] += strlen($content);
                 hash_update($hash, $content);
             }
+            // The transport counter is independent of the bytes yielded by stream().
+            $downloaded = $response->getInfo('size_download');
+            $entry['size_download'] = is_numeric($downloaded) && $downloaded >= 0 ? (int) $downloaded : null;
             $this->flush($handle);
             $entry['transfer_complete'] = true;
         } catch (\Throwable $error) {

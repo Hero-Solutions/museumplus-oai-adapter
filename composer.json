@@ -1,6 +1,6 @@
 {
     "type": "project",
-    "license": "proprietary",
+    "license": "0BSD",
     "minimum-stability": "stable",
     "prefer-stable": true,
     "require": {

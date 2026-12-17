@@ -24,7 +24,21 @@ $fields = [
     'DocumentationTxt'=>'<Documentation><documentation.title>Boek A</documentation.title><author.name>Auteur A</author.name><publisher>Uitgever A</publisher><documentation.page_reference>12</documentation.page_reference></Documentation><Documentation><documentation.title>Boek B</documentation.title><year_of_publication>2020</year_of_publication></Documentation>',
     'ExhibitionTxt'=>'<Exhibition><exhibition>Tentoonstelling A</exhibition><exhibition.catalogue_number>15</exhibition.catalogue_number></Exhibition>',
     'ContentPersonTxt'=>'<Content_person><content.person.name>Persoon A</content.person.name><content.person.name.type>persoon</content.person.name.type><content.person.note>Notitie A</content.person.note></Content_person><Content_person><content.person.name>Persoon B</content.person.name></Content_person>',
-    'ContentSubjectTxt'=>'<Content_subject><content.subject>onderwerp A</content.subject><content.subject.type>onderwerp</content.subject.type></Content_subject>',
+    'ContentSubjectTxt' => <<<'XML'
+        <Content_subject><content.subject>onderwerp A</content.subject><content.subject.type>onderwerp</content.subject.type></Content_subject>
+        <Content_subject><content.subject>Brugge</content.subject><content.subject.lref>123</content.subject.lref><content.subject.type>afgebeelde locatie (eigen term)</content.subject.type></Content_subject>
+        <Content_subject><content.subject>Ieper</content.subject><content.subject.type>eigen afgebeelde locatie</content.subject.type></Content_subject>
+        XML,
+    'AlternativeNumberTxt' => <<<'XML'
+        <Alternative_number><alternative_number>IX.O.0228</alternative_number><alternative_number.type>alternatief objectnummer</alternative_number.type></Alternative_number>
+        <Field_coll><field_coll.number>359</field_coll.number></Field_coll>
+        <Field_coll><field_coll.number>00360</field_coll.number></Field_coll>
+        XML,
+    'AssociationSubjectTxt' => <<<'XML'
+        <Associated_subject><association.subject>jaren 2020</association.subject></Associated_subject>
+        <Associated_subject><association.subject.date.start>1952</association.subject.date.start></Associated_subject>
+        <Associated_subject><association.subject>tentoonstelling</association.subject><association.subject.date.start>1954</association.subject.date.start></Associated_subject>
+        XML,
     'DimensionTxt'=>'<Dimension><dimension.type>afmetingen object</dimension.type><dimension.value>88</dimension.value><dimension.notes>met lijst</dimension.notes></Dimension>',
 ];
 foreach (AxiellProfile::cases() as $profile) {
@@ -47,6 +61,13 @@ foreach (AxiellProfile::cases() as $profile) {
     check($x->evaluate('string(/record/Content_person[1]/content.person.name.type/value[@lang="1"])') === 'persoon', 'Person type shape wrong.');
     check($x->evaluate('count(/record/Content_person[2]/content.person.note)') === 0.0, 'Person note shifted.');
     check($x->evaluate('string(/record/Content_subject/content.subject.type/value[@lang="1"])') === 'onderwerp', 'Subject type missing.');
+    check($x->evaluate('count(/record/Content_subject[content.subject.type/value[3]="geografie"])') === 2.0, 'Depicted location type missing from the Dutch slot.');
+    check($x->evaluate('string(/record/Content_subject[content.subject="Brugge"]/content.subject.lref)') === '123', 'Depicted location lost its reference.');
+    check($x->evaluate('count(/record/Alternative_number)') === 1.0 && $x->evaluate('string(/record/Alternative_number[alternative_number="IX.O.0228"]/alternative_number.type)') === 'alternatief objectnummer', 'Find numbers mixed with alternative numbers.');
+    check($x->evaluate('string(/record/Field_coll[1]/field_coll.number)') === '359' && $x->evaluate('string(/record/Field_coll[2]/field_coll.number)') === '00360', 'Find numbers lost or merged.');
+    check($x->evaluate('count(/record/Associated_subject[association.subject="jaren 2020" and not(association.subject.date.start)])') === 1.0, 'A subject inherited a date.');
+    check($x->evaluate('string(/record/Associated_subject[not(association.subject)]/association.subject.date.start)') === '1952', 'Date-only subject row lost.');
+    check($x->evaluate('string(/record/Associated_subject[association.subject="tentoonstelling"]/association.subject.date.start)') === '1954', 'Date shifted to another subject.');
     check($x->evaluate('count(/record/Dimension)') === 1.0 && $x->evaluate('string(/record/Dimension/dimension.type)') === 'afmetingen object', 'Guessed missing measurements.');
     check($x->evaluate('string(/record/Dimension/dimension.notes)') === 'met lijst', 'Dimension note lost.');
     check($x->evaluate('count(/record/material_description)') === 0.0, 'Material description inferred from a Brugge note.');

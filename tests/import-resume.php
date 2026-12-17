@@ -480,6 +480,23 @@ $requests = runImport($db, static function (int $offset, int $limit) use (&$atte
 check($requests === [[0, 5], [0, 2], [2, 2], [4, 1], [5, 5]], 'Odd-sized recovery interval skipped a position or failed to restore the original size.');
 check(count($db->tables['records']) === 6 && $db->tables['museumplus_import_errors'] === [], 'Transient batch truncation skipped or logged a healthy record.');
 fwrite(STDOUT, "PASS: valid smaller batches recover without skipping, including odd batch sizes\n");
+
+$db = database();
+$requests = runImport($db, static fn (int $offset, int $limit): MockResponse => $limit === 1000
+    ? new MockResponse('')
+    : batch(['1', '2']), display: $display);
+check($requests === [[0, 1000], [0, 500]], 'An empty HTTP 200 must reduce the limit at offset zero.');
+check(str_contains($display, 'Empty HTTP 200') && array_keys($db->tables['records']) === ['test:1', 'test:2'], 'Empty response recovery was silent or lost records.');
+
+$db = interruptedImport();
+$saved = $db->tables;
+$requests = runImport($db, static fn (): MockResponse => new MockResponse(" \r\n"), ['--resume' => true], '3 bytes');
+check($requests === [[2, 1000], [2, 500], [2, 250], [2, 125]], 'Repeated blank responses did not stop after three reductions at the same offset.');
+check($db->tables === $saved && !$db->locked, 'Blank responses changed the checkpoint, skipped a record or published a partial import.');
+$requests = runImport($db, static fn (): MockResponse => batch(['3']), ['--resume' => true, '--batch-size' => '100']);
+check($requests === [[2, 100]] && array_keys($db->tables['records']) === ['test:1', 'test:2', 'test:3'], 'Resume after an empty response lost progress.');
+fwrite(STDOUT, "PASS: empty HTTP 200 responses reduce the limit without skipping, publishing early or losing progress\n");
+
 $db = database();
 $requests = runImport($db, static fn (int $offset): MockResponse => match ($offset) {
     0 => new MockResponse(brokenObject(1)),

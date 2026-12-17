@@ -22,8 +22,14 @@ De huidige OAI-dataset blijft beschikbaar totdat de nieuwe import klaar is.
 - `--restart`: tijdelijke import wissen en bij nul beginnen. Bestaande OAI-records en hun raw bronnen blijven beschikbaar tot de nieuwe import klaar is.
 - `--batch-size=1000`: aantal bronobjecten per aanvraag; standaard 1000.
 
-Bij een storing blijft de voortgang bewaard. Ongeldige XML wordt waar mogelijk
-tot één object geïsoleerd; overgeslagen objecten staan in `museumplus_import_errors`.
+Bij een storing blijft de voortgang bewaard. Bij een lege HTTP 200-respons of
+alleen witruimte halveert de import de batchgrootte maximaal drie keer op
+dezelfde positie. Blijft de respons leeg of is de batch al één object groot,
+dan stopt de import zonder die positie over te slaan. Je kan de import met
+een kleinere batch hervatten via `--resume --batch-size=100`.
+
+Ongeldige XML wordt waar mogelijk tot één object geïsoleerd. Overgeslagen
+objecten staan in `museumplus_import_errors`.
 Een lege import wordt niet gepubliceerd. De volgende standaardrun probeert
 opnieuw vanaf nul. Dat gebeurt ook na een onderbroken reset, bij ontbrekende
 voortgang of wanneer de tijdelijke records niet meer bij de voortgang passen.
@@ -130,12 +136,20 @@ Overbodige lokale ID's voor objectcategorie en periode in VKC worden niet meer
 toegevoegd. Bestaande bronverwijzingen en termen blijven behouden. De bestaande
 fixes zetten bij gebruikte lokale ID's nog hun vaste bronlabel `Adlib`.
 
-De algemene materiaalomschrijving komt uit `physical_description`. Voor Mu.ZEE
-geeft de adapter die ook door als `material_description`, de veldnaam die hun
-museum- en VKC-fix verwachten. Oudere expliciete materiaalomschrijvingsvelden
-blijven ondersteund als `physical_description` ontbreekt. Er wordt nooit een
-omschrijving uit `material.notes` afgeleid. De afzonderlijke materiaaltermen
-en oorspronkelijke nota's blijven bij hun materiaal staan.
+De adapter bewaart `physical_description` en `material_description` apart.
+Voor Mu.ZEE krijgen de eigen set en VKC de materiaalomschrijving uit
+`MaterialDescriptionTxt`. Alleen als een expliciete materiaalomschrijving
+ontbreekt, gebruikt de adapter voor Mu.ZEE `physical_description` als terugval.
+Materiaaltermen en `material.notes` blijven bij hun materiaal staan.
+
+Bij afgebeelde locaties krijgen zowel `afgebeelde locatie (eigen term)` als
+`eigen afgebeelde locatie` het type `geografie` dat de Datahub-fixes verwachten.
+De plaatsnaam en de verwijzing blijven bij dezelfde rij.
+
+Vondstnummers uit `AlternativeNumberTxt` blijven in `Field_coll/field_coll.number`,
+apart van de alternatieve nummers. De adapter bewaart `association.subject.date.start`
+binnen `Associated_subject`, ook als de rij enkel een jaartal bevat. De huidige
+Datahub-fixes lezen het vondstnummer en die begindatum nog niet.
 
 Bij vervaardigers hoort `creator.source.number` bij de `creator.source` die er
 onmiddellijk voor staat binnen dezelfde `Production`. Een website zonder nummer
@@ -303,3 +317,7 @@ De losse dump/exportcommando’s, gedeeltelijke importopties en ongebruikte
 MSK-inventarislijst zijn verwijderd. De OAI-API gebruikt alleen bovenstaand
 contract; extra `oai_adlib_*`-prefixen, `msk_gent` en interne adapter-ID-aliases
 zijn vervallen.
+
+## Licentie
+
+[Zero-Clause BSD (0BSD)](LICENSE)

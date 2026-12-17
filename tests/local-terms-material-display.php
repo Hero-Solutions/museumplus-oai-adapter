@@ -118,8 +118,16 @@ foreach ([AxiellProfile::Muzee,AxiellProfile::Vkc] as $profile) {
     check($x->evaluate('count(/record/Material/material.notes)') === 2.0, 'Source notes discarded.');
     [$x,$warnings] = mapped($museum+['MaterialTxt'=>$materials(['ets op papier','drager']),'MaterialDescriptionTxt'=>'<material_description>Explicit current display</material_description>'],$profile);
     check($x->evaluate('string(/record/material_description)') === 'Explicit current display' && $warnings === [], 'Explicit description not given priority.');
-    [$x] = mapped($museum+['physical_description'=>'koperets','MaterialTxt'=>$materials(['Arches'."\n".'ets op papier']),'MaterialDescriptionTxt'=>'<material_description>Other field</material_description>'],$profile);
-    check($x->evaluate('string(/record/material_description)') === 'koperets', 'Physical description is not the primary Mu.ZEE display source.');
+    [$x] = mapped($museum + [
+        'physical_description' => 'koperets',
+        'MaterialDescriptionTxt' => '<material_description>ets op papier</material_description>',
+        'MaterialTxt' => $materials(['Arches']),
+    ], $profile);
+    check($x->evaluate('count(/record/material_description)') === 1.0 && $x->evaluate('string(/record/material_description)') === 'ets op papier', 'Explicit Mu.ZEE material description lost.');
+    check($x->evaluate('string(/record/physical_description)') === 'koperets', 'Material description replaced the separate physical description.');
+    check($x->evaluate('string(/record/Material/material.notes)') === 'Arches', 'Material note moved into the material description.');
+    [$x] = mapped($museum + ['physical_description'=>'koperets', 'MaterialDescriptionTxt'=>'<material_description> </material_description>'], $profile);
+    check($x->evaluate('string(/record/material_description)') === 'koperets', 'Empty material description blocked the Mu.ZEE fallback.');
     [$x] = mapped($museum+['physical_description'=>'','MaterialTxt'=>$materials(['Japans'])],$profile);
     check($x->evaluate('count(/record/material_description)') === 0.0 && $x->evaluate('string(/record/Material/material.notes)') === 'Japans', 'Empty physical description was replaced by a material note.');
     [$x,$warnings] = mapped($museum+['MaterialTxt'=>$materials(['',' '])],$profile);
@@ -132,4 +140,4 @@ foreach (['Museum voor Schone Kunsten Gent'=>AxiellProfile::Msk,'Musea Brugge'=>
         check($x->evaluate('string(/record/physical_description)') === 'olieverf op doek', 'MSK/Brugge physical description changed.');
     }
 }
-echo "PASS: scalar stable term keys, multiple terms, cross-profile identity and Mu.ZEE physical description without note fallback\n";
+echo "PASS: scalar stable term keys, multiple terms, cross-profile identity and explicit Mu.ZEE material description with physical fallback\n";

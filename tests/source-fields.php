@@ -293,6 +293,8 @@ $revised = [
           <term.number>300037772</term.number><term.number>41A721</term.number></Content_motif_specific>
         <Content_motif_specific><content.motif.specific>persoon</content.motif.specific>
           <source>Iconclass</source><term.number>61B2(NAAM</term.number><term.number>Voornaam)</term.number></Content_motif_specific>
+        <Content_motif_specific><content.motif.specific>kathedraal</content.motif.specific>
+          <source>Iconclass</source><term.number>11Q711(+0; cathedral)</term.number></Content_motif_specific>
         <Content_motif_specific><content.motif.specific>zonder code</content.motif.specific><source>http://iconclass.org/</source></Content_motif_specific>
         XML,
     'ExhibitionTxt' => <<<'XML'
@@ -335,9 +337,13 @@ $xpathValues = [
     '/record/Inscription[not(inscription.content)]/inscription.type/source[1]' => 'http://vocab.getty.edu/page/aat/',
     '/record/content.motif.general[term="dieren"]/term.code' => '25F',
     '/record/content.motif.general[term="figuren"]/notes[2]' => 'figures',
+    '/record/content.motif.specific[term="stoel"]/source[1]' => 'http://vocab.getty.edu/page/aat/',
+    '/record/content.motif.specific[term="stoel"]/term.number[1]' => '300037772',
     '/record/content.motif.specific[term="stoel"]/source[2]' => 'http://iconclass.org/',
     '/record/content.motif.specific[term="stoel"]/term.number[2]' => '41A721',
-    '/record/content.motif.specific[term="persoon"]/term.number' => '61B2(NAAM, Voornaam)',
+    '/record/content.motif.specific[term="persoon"]/term.number[1]' => '61B2(NAAM',
+    '/record/content.motif.specific[term="persoon"]/term.number[2]' => 'Voornaam)',
+    '/record/content.motif.specific[term="kathedraal"]/term.number' => '11Q711(+0; cathedral)',
     '/record/Exhibition/exhibition/organiser/organiser[.="Museum B"]' => 'Museum B',
     '/record/Exhibition/exhibition/venue/venue[.="Brugge"]' => 'Brugge',
     '/record/Documentation/documentation.title/title' => 'De publicatie',

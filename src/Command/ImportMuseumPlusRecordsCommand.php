@@ -121,6 +121,7 @@ final class ImportMuseumPlusRecordsCommand extends Command
         // Resume a run of invalid objects with a single request per position.
         $currentBatchSize = (int) ($state['consecutive_invalid'] ?? 0) > 0 ? 1 : $batchSize;
         $recoveryEnd = null;
+        $emptyRetries = 0;
         $io->note('Original response bodies are archived in '.$this->rawArchive->directory().'.');
 
         while ($state['status'] === 'fetching') {
@@ -146,14 +147,22 @@ final class ImportMuseumPlusRecordsCommand extends Command
                     importDatestamp: $datestamp->format('Y-m-d H:i:s'),
                 );
             } catch (InvalidMuseumPlusResponse $error) {
-                if ($error->museumplusId() === null) {
+                // A blank body identifies no object and can never mean end of export.
+                $empty = trim($error->responseBody) === '';
+                if ($empty) {
+                    if ($limit === 1 || $emptyRetries >= self::MAX_FETCH_RETRIES) {
+                        throw $error;
+                    }
+                    ++$emptyRetries;
+                } elseif ($error->museumplusId() === null) {
                     throw $error;
                 }
 
                 if ($limit > 1) {
                     $recoveryEnd ??= $offset + $limit;
                     $currentBatchSize = max(1, intdiv($limit, 2));
-                    $io->warning(sprintf('Invalid MuseumPlus XML at offset %d. Reducing batch size from %d to %d at the same offset.', $offset, $limit, $currentBatchSize));
+                    $reason = $empty ? 'Empty HTTP 200 response' : 'Invalid MuseumPlus XML';
+                    $io->warning(sprintf('%s at offset %d. Reducing batch size from %d to %d at the same offset.', $reason, $offset, $limit, $currentBatchSize));
 
                     continue;
                 }
@@ -217,6 +226,7 @@ final class ImportMuseumPlusRecordsCommand extends Command
             }
 
             $offset += $limit;
+            $emptyRetries = 0;
             if ($invalidRecord !== null) {
                 $currentBatchSize = 1;
                 $recoveryEnd = null;
@@ -352,7 +362,10 @@ final class ImportMuseumPlusRecordsCommand extends Command
                     $content = $this->rawArchive->read($entry['id']);
 
                     if (trim($content) === '') {
-                        throw new InvalidMuseumPlusResponse('MuseumPlus returned an empty response.');
+                        throw new InvalidMuseumPlusResponse(sprintf(
+                            'Empty HTTP 200 response (%d bytes, limit %d, raw ID %s).',
+                            $entry['bytes'], $limit, $entry['id'],
+                        ), $content);
                     }
 
                     // HTTP 200 can still contain truncated XML. Validate the entire
@@ -362,7 +375,7 @@ final class ImportMuseumPlusRecordsCommand extends Command
             } catch (TransportExceptionInterface $exception) {
                 $failure = sprintf('MuseumPlus transport failed at offset %d', $offset);
             } catch (InvalidMuseumPlusResponse $exception) {
-                // Invalid XML is isolated or skipped by the import loop, without retries.
+                // The import loop decides whether a smaller request is safe.
                 throw new InvalidMuseumPlusResponse(
                     sprintf('MuseumPlus returned an invalid response at offset %d: %s', $offset, $exception->getMessage()),
                     $exception->responseBody,

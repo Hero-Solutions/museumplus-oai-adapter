@@ -62,15 +62,18 @@ final class AxiellRecordMapper
         $this->addMaterials($elements, $record);
         $physicalDescription = $this->first($record, 'Physical_description_NL');
         $this->addText($elements, 'physical_description', $physicalDescription);
-        // Mu.ZEE's museum and VKC fixes expect this source field under a different name.
-        $this->addText($elements, 'material_description', ($museum === AxiellProfile::Muzee ? $physicalDescription : null)
-            ?? $this->first($record, 'material_description')
+        // Both Mu.ZEE fixes read material_description. Only fall back when it is empty.
+        $this->addText($elements, 'material_description', $this->first($record, 'material_description')
             ?? $this->first($record, 'MaterialDescriptionTxt::material_description')
-            ?? $this->first($record, 'MaterialDescriptionTxt'));
+            ?? $this->first($record, 'MaterialDescriptionTxt')
+            ?? ($museum === AxiellProfile::Muzee ? $physicalDescription : null));
         $this->addTechniques($elements, $record);
         $this->addAcquisitions($elements, $record);
         $this->addText($elements, 'current_owner', $this->first($record, 'Herkomst_eigendom::current_owner'));
         $this->addAlternativeNumbers($elements, $record, $workPids, $warnings);
+        $this->addSimpleRows($elements, 'Field_coll', $record, [
+            'field_coll.number' => 'Alternatief_nummer::Field_coll/field_coll.number',
+        ]);
         $this->addText($elements, 'number_of_parts', $this->first($record, 'Aantal_onderdelen::number_of_parts'));
         $this->addText($elements, 'part', $this->first($record, 'Onderdeel_nummer::part'));
         $this->addText($elements, 'copy_number', $this->first($record, 'Exemplaar_nummer::copy_number'));
@@ -787,7 +790,7 @@ final class AxiellRecordMapper
             'Owner_history' => ['OwnerHistoryTxt', ['owner_hist.owner','owner_hist.owner.lref','owner_hist.acquired_from','owner_hist.acquisition.method','owner_hist.date.start','owner_hist.date.end','owner_hist.price','owner_hist.place','owner_hist.notes']],
             'Associated_person' => ['Associatie_persoon', ['association.person','association.person.lref','association.person.type','association.person.association','association.person.association.lref','association.person.date.start','association.person.date.end','association.person.note']],
             'Associated_period' => ['AssociationPeriodTxt', ['association.period','association.period.lref','association.period.date.start','association.period.date.end']],
-            'Associated_subject' => ['AssociationSubjectTxt', ['association.subject','association.subject.lref','association.subject.type','association.subject.name','association.subject.association','association.subject.note']],
+            'Associated_subject' => ['AssociationSubjectTxt', ['association.subject','association.subject.lref','association.subject.type','association.subject.name','association.subject.association','association.subject.note','association.subject.date.start']],
         ];
         foreach ($groups as $root => [$source, $fields]) {
             $sourceRoot = $root;
@@ -809,7 +812,7 @@ final class AxiellRecordMapper
     private function enumeration(string $name, string $value): AxiellElement
     {
         $label = match ($value) {
-            'eigen afgebeelde locatie' => 'geografie',
+            'eigen afgebeelde locatie', 'afgebeelde locatie (eigen term)' => 'geografie',
             'eigen afgebeelde gebeurtenis' => 'activiteit',
             'afgebeelde gebeurtenis' => 'gebeurtenis',
             default => $value,
@@ -1048,9 +1051,6 @@ final class AxiellRecordMapper
         }
         $hasTermNumbers = $numbers !== [];
         $ids = $hasTermNumbers ? $numbers : $codes;
-        if (in_array(self::ICONCLASS, $sources, true)) {
-            $ids = $this->joinIconclassFragments($ids);
-        }
 
         $references = [];
         $usedSources = [];
@@ -1081,25 +1081,6 @@ final class AxiellRecordMapper
         array_push($references, ...$this->texts('source.unlinked', array_diff($sources, $usedSources)));
 
         return $references;
-    }
-
-    /** A comma in a named Iconclass subject is sometimes split across XML elements. */
-    private function joinIconclassFragments(array $ids): array
-    {
-        $joined = [];
-        $pending = '';
-        foreach ($ids as $id) {
-            $pending = $pending === '' ? $id : $pending.', '.$id;
-            if (substr_count($pending, '(') <= substr_count($pending, ')')) {
-                $joined[] = $pending;
-                $pending = '';
-            }
-        }
-        if ($pending !== '') {
-            $joined[] = $pending;
-        }
-
-        return $joined;
     }
 
     /**
