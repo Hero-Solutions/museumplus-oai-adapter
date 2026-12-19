@@ -4,8 +4,9 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
-use App\Entity\Record;
 use App\Axiell\AxiellProfile;
+use App\Entity\Record;
+use App\Oai\BasicAuth;
 use App\Oai\HarvestRepository;
 use App\Oai\OaiPmhException;
 use DateTimeImmutable;
@@ -16,6 +17,7 @@ use DOMNode;
 use DOMText;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 use Throwable;
 
@@ -30,6 +32,7 @@ final class OaiPmhController
 
     public function __construct(
         private readonly HarvestRepository $records,
+        private readonly BasicAuth $auth,
     ) {
     }
 
@@ -37,19 +40,26 @@ final class OaiPmhController
     #[Route('/oai/', name: 'oai_pmh_slash', methods: ['GET', 'POST'])]
     public function __invoke(Request $request): Response
     {
+        $sets = $this->auth->authenticate($request);
+        if ($sets instanceof Response) {
+            return $sets;
+        }
+
         $verb = $this->parameter($request, 'verb');
         $document = $this->createDocument($request, $verb);
 
         try {
             match ($verb) {
-                'Identify' => $this->appendIdentify($document, $request),
-                'ListMetadataFormats' => $this->appendListMetadataFormats($document, $request),
-                'ListSets' => $this->appendListSets($document),
-                'GetRecord' => $this->appendGetRecord($document, $request),
-                'ListIdentifiers' => $this->appendHarvest($document, $request, false),
-                'ListRecords' => $this->appendHarvest($document, $request, true),
+                'Identify' => $this->appendIdentify($document, $request, $sets),
+                'ListMetadataFormats' => $this->appendListMetadataFormats($document, $request, $sets),
+                'ListSets' => $this->appendListSets($document, $sets),
+                'GetRecord' => $this->appendGetRecord($document, $request, $sets),
+                'ListIdentifiers' => $this->appendHarvest($document, $request, $sets, false),
+                'ListRecords' => $this->appendHarvest($document, $request, $sets, true),
                 default => throw new OaiPmhException('badVerb', 'Missing or unsupported OAI-PMH verb.'),
             };
+        } catch (AccessDeniedHttpException) {
+            return new Response('', Response::HTTP_FORBIDDEN);
         } catch (OaiPmhException $exception) {
             foreach (iterator_to_array($document->documentElement->childNodes) as $child) {
                 if ($child instanceof DOMElement && !in_array($child->localName, ['responseDate', 'request'], true)) $document->documentElement->removeChild($child);
@@ -60,27 +70,27 @@ final class OaiPmhController
         return new Response(
             $document->saveXML(),
             Response::HTTP_OK,
-            ['Content-Type' => 'text/xml; charset=UTF-8'],
+            ['Content-Type' => 'text/xml; charset=UTF-8', 'Cache-Control' => 'private, no-store'],
         );
     }
 
-    private function appendIdentify(DOMDocument $document, Request $request): void
+    private function appendIdentify(DOMDocument $document, Request $request, array $sets): void
     {
         $identify = $this->appendElement($document->documentElement, 'Identify');
         $this->appendText($identify, 'repositoryName', 'MuseumPlus OAI Adapter');
         $this->appendText($identify, 'baseURL', $this->baseUrl($request));
         $this->appendText($identify, 'protocolVersion', '2.0');
         $this->appendText($identify, 'adminEmail', 'noreply@vlaamsekunstcollectie.be');
-        $this->appendText($identify, 'earliestDatestamp', $this->formatDatestamp($this->records->findEarliestDatestamp() ?? new DateTimeImmutable('@0')));
+        $this->appendText($identify, 'earliestDatestamp', $this->formatDatestamp($this->records->findEarliestDatestamp($sets) ?? new DateTimeImmutable('@0')));
         $this->appendText($identify, 'deletedRecord', 'no');
         $this->appendText($identify, 'granularity', 'YYYY-MM-DDThh:mm:ssZ');
     }
 
-    private function appendListMetadataFormats(DOMDocument $document, Request $request): void
+    private function appendListMetadataFormats(DOMDocument $document, Request $request, array $sets): void
     {
         $identifier = $this->parameter($request, 'identifier');
 
-        if ($identifier !== null) $this->resolveIdentifier($identifier);
+        if ($identifier !== null) $this->resolveIdentifier($identifier, $sets);
 
         $formats = $this->appendElement($document->documentElement, 'ListMetadataFormats');
         $format = $this->appendElement($formats, 'metadataFormat');
@@ -89,9 +99,9 @@ final class OaiPmhController
         $this->appendText($format, 'metadataNamespace', self::OAI_NAMESPACE);
     }
 
-    private function appendListSets(DOMDocument $document): void
+    private function appendListSets(DOMDocument $document, array $sets): void
     {
-        $setSpecs = $this->records->findSetSpecs();
+        $setSpecs = $this->records->findSetSpecs($sets);
 
         if ($setSpecs === []) {
             throw new OaiPmhException('noSetHierarchy', 'This repository does not define sets.');
@@ -106,24 +116,27 @@ final class OaiPmhController
         }
     }
 
-    private function appendGetRecord(DOMDocument $document, Request $request): void
+    private function appendGetRecord(DOMDocument $document, Request $request, array $sets): void
     {
         $this->assertSupportedMetadataPrefix($this->requiredParameter($request, 'metadataPrefix'));
-        [$record, $profile] = $this->resolveIdentifier($this->requiredParameter($request, 'identifier'));
+        [$record, $profile] = $this->resolveIdentifier($this->requiredParameter($request, 'identifier'), $sets);
         $getRecord = $this->appendElement($document->documentElement, 'GetRecord');
         $this->appendRecord($getRecord, $record, $profile);
     }
 
     /** Each set is a distinct OAI item, so GetRecord never depends on an absent set argument. */
-    private function appendHarvest(DOMDocument $document, Request $request, bool $includeMetadata): void
+    private function appendHarvest(DOMDocument $document, Request $request, array $sets, bool $includeMetadata): void
     {
         $verb = $includeMetadata ? 'ListRecords' : 'ListIdentifiers';
         $state = $this->harvestState($request, $verb);
         $set = $state['set'];
+        if ($set !== null && AxiellProfile::tryFrom($set) !== null && !in_array($set, $sets, true)) {
+            throw new AccessDeniedHttpException();
+        }
         $counts = [];
-        foreach (AxiellProfile::cases() as $profile) {
-            if ($set !== null && $set !== $profile->value) continue;
-            $counts[$profile->value] = $this->records->countForHarvest($state['from'], $state['until'], $profile->value);
+        foreach ($sets as $allowedSet) {
+            if ($set !== null && $set !== $allowedSet) continue;
+            $counts[$allowedSet] = $this->records->countForHarvest($state['from'], $state['until'], $allowedSet);
         }
         $total = array_sum($counts);
         if ($total === 0 || $state['offset'] >= $total) throw new OaiPmhException('noRecordsMatch', 'No records match the request.');
@@ -173,11 +186,14 @@ final class OaiPmhController
     }
 
     /** @return array{Record, AxiellProfile} */
-    private function resolveIdentifier(string $identifier): array
+    private function resolveIdentifier(string $identifier, array $sets): array
     {
         foreach (AxiellProfile::cases() as $profile) {
             $prefix = $profile->identifierPrefix().':';
             if (str_starts_with($identifier, $prefix)) {
+                if (!in_array($profile->value, $sets, true)) {
+                    throw new AccessDeniedHttpException();
+                }
                 $record = $this->records->findOneByAxiellPriref(substr($identifier, strlen($prefix)));
                 if ($record !== null && in_array($profile->value, $record->getSetSpecs(), true)) return [$record, $profile];
                 break;

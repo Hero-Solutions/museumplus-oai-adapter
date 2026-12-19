@@ -122,13 +122,15 @@ check($repository->findForHarvest(null, null, "invalid' OR 1=1", 100, 0) === [],
 check(str_contains($page, 'WHERE 1 = 0') && !str_contains($page, 'invalid'), 'Unknown sets must fail closed without interpolating input.');
 
 $connection->queries = [];
-check($repository->findEarliestDatestamp() === null, 'Empty repository must have no earliest date.');
+check($repository->findEarliestDatestamp(['muzee']) === null, 'Empty repository must have no earliest date.');
 [$selected, $page] = pageSql($connection, 1, 0);
 check($selected === 'r.axiell_priref, r.datestamp', 'Identify must not read XML.');
-foreach (Record::PUBLICATION_COLUMNS as $column) check(str_contains($page, 'r.'.$column.' = 1'), 'Identify must consider all published sets.');
+foreach (Record::PUBLICATION_COLUMNS as $set => $column) {
+    check(str_contains($page, 'r.'.$column.' = 1') === ($set === 'muzee'), 'Identify queried an unauthorized set.');
+}
 $connection->queries = [];
 $connection->rows = [['axiell_priref' => null, 'datestamp' => '2026-10-01 00:00:00']];
-check($repository->findEarliestDatestamp()?->format('Y-m-d') === '2026-10-01', 'Identify lost the earliest date.');
+check($repository->findEarliestDatestamp(['vkc'])?->format('Y-m-d') === '2026-10-01', 'Identify lost the earliest date.');
 pageSql($connection, 1, 0);
 
 echo "PASS: MariaDB page SQL selects IDs before payloads; four sets, bound dates, stable order, one statement, narrow headers and empty pages\n";

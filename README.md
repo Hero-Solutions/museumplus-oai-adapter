@@ -77,7 +77,12 @@ stagingrecords, die onvolledig kunnen zijn.
 
 ## OAI-API
 
-Gebruik `/oai`, met `metadataPrefix=oai_adlib`.
+Gebruik `/oai` via HTTPS met HTTP Basic Auth en `metadataPrefix=oai_adlib`.
+Dit geldt ook voor `/oai/`, localhost en iedere vervolgpagina. Een ontbrekende
+of foutieve aanmelding geeft HTTP 401. De lege realm sluit aan bij de
+EIZ-importer, die zijn inloggegevens zonder realm aan Catmandu doorgeeft.
+Een aanvraag voor een andere bestaande set geeft HTTP 403. Zonder setfilter
+zie je enkel de sets die aan het account zijn toegekend.
 
 De `priref` is in alle sets het MuseumPlus-ID van het object. Een wijziging
 van het inventarisnummer of de bewaarinstelling verandert dit nummer niet.
@@ -260,6 +265,7 @@ via Ansible of pas ze zelf aan op de bedoelde omgeving.
 | `MUSEUMPLUS_WEBPUBLICATION_IDS` | Positieve numerieke webpublicatie-ID's, gescheiden door komma's of witruimte |
 | `MUSEUMPLUS_ORG_UNITS` | MuseumPlus-organisatiecodes, gescheiden door komma's of witruimte |
 | `MUSEUMPLUS_TIMEOUT_SECONDS` | Timeout per aanvraag |
+| `MUSEUMPLUS_OAI_USERS` | JSON per gebruikersnaam met `password_hash` (bcrypt) en `sets` (lijst met OAI-sets) |
 | `MUSEUMPLUS_OAI_IDENTIFIER_PREFIX`, `MUSEUMPLUS_DEFAULT_SET_SPEC` | Interne opslagwaarden; bepalen de publieke identifiers niet |
 
 Een ingevulde `MUSEUMPLUS_WEBPUBLICATION_IDS` selecteert op
@@ -268,6 +274,10 @@ gebruikt de import `MUSEUMPLUS_ORG_UNITS` en zoekt op `__orgUnit`.
 De export selecteert records die minstens één waarde uit de actieve lijst matchen.
 De import vereist een geldige actieve lijst. De publicatievlaggen op de
 opgehaalde records bepalen de OAI-sets.
+
+Beheer de leesaccounts in Ansible onder `museumplus_oai_adapter.oai.users`.
+De aanmeldgegevens voor de import uit MuseumPlus blijven afzonderlijk beheerd.
+De adapter controleert zelf de toegang. Laat `nginx.auth_basic` leeg.
 
 Stel in Ansible `webpublication_ids` of `org_units` in onder
 `museumplus_oai_adapter.museumplus`. Ansible schrijft enkel de actieve lijst.

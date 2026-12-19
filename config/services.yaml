@@ -22,5 +22,9 @@ services:
 
     App\Oai\HarvestRepository: '@App\Repository\RecordRepository'
 
+    App\Oai\BasicAuth:
+        arguments:
+            $users: '%env(json:MUSEUMPLUS_OAI_USERS)%'
+
     # add more service definitions when explicit configuration is needed
     # please note that last definitions always *replace* previous ones

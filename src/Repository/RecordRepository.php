@@ -29,17 +29,25 @@ final class RecordRepository extends ServiceEntityRepository implements HarvestR
         return $record !== null && $record->getSetSpecs() !== [] ? $record : null;
     }
 
-    public function findEarliestDatestamp(): ?DateTimeImmutable
+    public function findEarliestDatestamp(array $sets): ?DateTimeImmutable
     {
-        return $this->findHeadersForHarvest(null, null, null, 1, 0)[0]['datestamp'] ?? null;
+        $earliest = null;
+        foreach ($sets as $set) {
+            $date = $this->findHeadersForHarvest(null, null, $set, 1, 0)[0]['datestamp'] ?? null;
+            if ($date !== null && ($earliest === null || $date < $earliest)) {
+                $earliest = $date;
+            }
+        }
+
+        return $earliest;
     }
 
     /**
      * @return list<string>
      */
-    public function findSetSpecs(): array
+    public function findSetSpecs(array $sets): array
     {
-        return array_values(array_filter(array_keys(Record::PUBLICATION_FIELDS), fn (string $set): bool => $this->countForHarvest(null, null, $set) > 0));
+        return array_values(array_filter($sets, fn (string $set): bool => $this->countForHarvest(null, null, $set) > 0));
     }
 
     /**

@@ -8,8 +8,10 @@ require dirname(__DIR__).'/vendor/autoload.php';
 use App\Axiell\AxiellProfile;
 use App\Controller\OaiPmhController;
 use App\Entity\Record;
+use App\Oai\BasicAuth;
 use App\Oai\HarvestRepository;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
 
 function check(bool $condition, string $message): void
 {
@@ -24,8 +26,15 @@ final class FixtureRepository implements HarvestRepository
         foreach ($this->records as $record) if ($record->getAxiellPriref() === $priref && $record->getSetSpecs() !== []) return $record;
         return null;
     }
-    public function findEarliestDatestamp(): ?DateTimeImmutable { return new DateTimeImmutable('2026-10-16T00:00:00Z'); }
-    public function findSetSpecs(): array { return array_values(array_filter(array_keys(Record::PUBLICATION_FIELDS), fn(string $set): bool => $this->countForHarvest(null, null, $set) > 0)); }
+    public function findEarliestDatestamp(array $sets): ?DateTimeImmutable
+    {
+        $dates = [];
+        foreach ($this->records as $record) {
+            if (array_intersect($sets, $record->getSetSpecs())) $dates[] = $record->getDatestamp();
+        }
+        return $dates ? min($dates) : null;
+    }
+    public function findSetSpecs(array $sets): array { return array_values(array_filter($sets, fn(string $set): bool => $this->countForHarvest(null, null, $set) > 0)); }
     private function matchingRecords(?DateTimeImmutable $from, ?DateTimeImmutable $until, ?string $setSpec, int $limit, int $offset): array
     {
         $records = array_values(array_filter($this->records, static fn (Record $record): bool => $record->getSetSpecs() !== []
@@ -65,17 +74,71 @@ foreach ([['mskObj','vkc'],['muzee','vkc'],[]] as $i=>$sets) {
         ->setAxiellPriref($priref)
         ->setPublicationSets($sets)->setOaiXml('<record><priref>'.$priref.'</priref><title>Central</title></record>')->setOaiXmlNative('<record><priref>'.$priref.'</priref><title>Native</title></record>');
 }
-$controller = new OaiPmhController($repository);
-function callOai(array $parameters, string $method = 'GET'): DOMXPath
+$accounts = [];
+foreach ([
+    'fixture' => ['mskObj', 'musea_brugge', 'muzee', 'vkc'],
+    'hero' => ['mskObj', 'muzee', 'musea_brugge'],
+    'central' => ['vkc'],
+    'msk' => ['mskObj'],
+    'empty' => [],
+] as $name => $permitted) {
+    $accounts[$name] = ['password_hash' => password_hash('fake-'.$name, PASSWORD_BCRYPT, ['cost' => 4]), 'sets' => $permitted];
+}
+$auth = new BasicAuth($accounts);
+$controller = new OaiPmhController($repository, $auth);
+
+function requestOai(array $parameters, string $method, string $user): Response
 {
     global $controller;
-    $response = $controller(Request::create('https://adapter.invalid/oai', $method, $parameters));
+    $server = ['HTTP_AUTHORIZATION' => 'Basic '.base64_encode($user.':fake-'.$user)];
+    return $controller(Request::create('https://adapter.invalid/oai', $method, $parameters, [], [], $server));
+}
+
+function callOai(array $parameters, string $method = 'GET', string $user = 'fixture'): DOMXPath
+{
+    $response = requestOai($parameters, $method, $user);
+    check($response->getStatusCode() === 200 && $response->headers->hasCacheControlDirective('no-store'), 'Expected a private OAI response.');
     $doc = new DOMDocument();
     check($doc->loadXML($response->getContent(), LIBXML_NONET), 'Invalid OAI XML.');
     $x = new DOMXPath($doc);
     $x->registerNamespace('o','http://www.openarchives.org/OAI/2.0/');
     return $x;
 }
+foreach (['GET', 'POST'] as $method) {
+    foreach (['/oai', '/oai/'] as $path) {
+        foreach (['', 'Basic !!!', 'Bearer invalid', 'Basic '.base64_encode('missing:fake'), 'Basic '.base64_encode('msk:fake-hero')] as $header) {
+            $server = ['REMOTE_ADDR' => '127.0.0.1'];
+            if ($header !== '') $server['HTTP_AUTHORIZATION'] = $header;
+            $response = $controller(Request::create('https://adapter.invalid'.$path, $method, ['verb'=>'Identify'], [], [], $server));
+            check($response->getStatusCode() === 401 && $response->headers->get('WWW-Authenticate') === 'Basic realm=""'
+                && $response->getContent() === '', 'Missing LWP challenge or unauthorized record access.');
+        }
+    }
+}
+$server = ['PHP_AUTH_USER'=>'central', 'PHP_AUTH_PW'=>'fake-central'];
+$response = $controller(Request::create('http://adapter.invalid/oai', 'GET', ['verb'=>'Identify'], [], [], $server));
+check($response->getStatusCode() === 403 && !$response->headers->has('WWW-Authenticate'), 'Never challenge or accept a login over HTTP.');
+check($controller(Request::create('https://adapter.invalid/oai/', 'POST', ['verb'=>'Identify'], [], [], $server))->getStatusCode() === 200, 'PHP-FPM credentials rejected.');
+check(requestOai(['verb'=>'ListSets'], 'GET', 'empty')->getStatusCode() === 403, 'An empty scope granted access.');
+check(callOai(['verb'=>'ListSets'], user:'msk')->evaluate('string(//o:setSpec)') === 'mskObj', 'Wrong case for MSK.');
+check(callOai(['verb'=>'ListSets'], user:'hero')->evaluate('count(//o:set)') === 3.0, 'Hero must have three sets.');
+foreach (['ListIdentifiers','ListRecords'] as $verb) {
+    $params = ['verb'=>$verb,'metadataPrefix'=>'oai_adlib'];
+    $x = callOai($params, 'POST', 'msk');
+    check($x->evaluate('count(//o:header)') === 1.0 && $x->evaluate('string(//o:identifier)') === 'mskobj:310000001', 'Unfiltered request exposed another set.');
+    check(requestOai($params + ['set'=>'vkc'], 'GET', 'hero')->getStatusCode() === 403, 'Hero read the central set.');
+    $x = callOai($params, user:'hero');
+    check($x->evaluate('string(//o:resumptionToken/@completeListSize)') === '107', 'Unfiltered count included a forbidden set.');
+    $next = $x->evaluate('string(//o:resumptionToken)');
+    $x = callOai(['verb'=>$verb, 'resumptionToken'=>$next], 'POST', 'hero');
+    check($x->evaluate('count(//o:header)') === 7.0 && $x->evaluate('count(//o:setSpec[.="vkc"])') === 0.0, 'Page two exposed a forbidden set.');
+}
+foreach (['GetRecord','ListMetadataFormats'] as $verb) {
+    $response = requestOai(['verb'=>$verb, 'identifier'=>'vkc:10000001', 'metadataPrefix'=>'oai_adlib'], 'POST', 'hero');
+    check($response->getStatusCode() === 403 && $response->getContent() === '', 'Cross-set identifier disclosed data.');
+}
+echo "PASS: HTTPS Basic authentication, localhost, LWP challenge, single and multi-set permissions\n";
+
 $x = callOai(['verb'=>'Identify']);
 check($x->evaluate('string(//o:protocolVersion)') === '2.0', 'Identify failed.');
 $x = callOai(['verb'=>'ListSets']);
@@ -90,6 +153,9 @@ check($x->evaluate('count(//o:header/o:setSpec)') === 100.0, 'Each item must hav
 check($x->evaluate('string(//o:header/o:identifier)') === 'musea_brugge:10000001', 'Axiell identifier not retained.');
 $token = $x->evaluate('string(//o:resumptionToken)');
 check($token !== '' && $x->evaluate('string(//o:resumptionToken/@completeListSize)') === '105', 'Wrong total/token.');
+check(requestOai(['verb'=>'ListRecords','resumptionToken'=>$token], 'POST', 'central')->getStatusCode() === 403, 'A token granted access to another set.');
+$withoutLogin = Request::create('https://adapter.invalid/oai', 'GET', ['verb'=>'ListRecords','resumptionToken'=>$token]);
+check($controller($withoutLogin)->getStatusCode() === 401, 'A token bypassed authentication.');
 $x = callOai(['verb'=>'ListRecords','resumptionToken'=>$token], 'POST');
 check($x->evaluate('count(//o:metadata)') === 5.0 && $x->evaluate('count(//o:metadata/o:record/o:institution.name/o:name)') === 0.0, 'Resumption lost the profile.');
 check($x->evaluate('string(/o:OAI-PMH/o:request/@resumptionToken)') === $token, 'POST token not echoed.');
@@ -173,7 +239,7 @@ echo "PASS: four set-specific OAI views, stable identifiers, GetRecord consisten
 
 // Exercise publication from parsed source through both mapped views and the OAI controller.
 $repository = new FixtureRepository();
-$controller = new OaiPmhController($repository);
+$controller = new OaiPmhController($repository, $auth);
 $parser = new App\Mapping\MuseumPlusExportParser(new App\Mapping\XmlValueExtractor());
 $builder = new App\Import\MuseumPlusRecordBuilder(
     new App\Axiell\AxiellRecordMapper(new App\Normalizer\CreatorNormalizer(), new App\Normalizer\DimensionNormalizer(), new App\Normalizer\LabelNormalizer()),
