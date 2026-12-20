@@ -111,6 +111,16 @@ final readonly class PublicationStatus
         }
         $field = $object->getElementsByTagName('WebPublicationTxt')->item(0);
         if (!$field || $field->parentNode !== $object || $field->childElementCount > 0) return false;
+        $parsed = $record->values->valuesByPath['WebPublicationTxt::webpublication'] ?? [];
+
+        // MuseumPlus exports a blank column when the last publication checkbox is cleared.
+        if (trim($field->textContent) === '') {
+            foreach ($field->childNodes as $node) {
+                if (!$node instanceof \DOMText) return false;
+            }
+            return !$field->hasAttributes() && $parsed === [];
+        }
+
         $choices = new DOMDocument();
         if (!$choices->loadXML('<flags>'.$field->textContent.'</flags>', LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING)) {
             return false;
@@ -123,7 +133,6 @@ final readonly class PublicationStatus
                 || !in_array($flag, ['extranet', 'vkc datahub', 'europeana'], true)) return false;
             $flags[] = $flag;
         }
-        $parsed = $record->values->valuesByPath['WebPublicationTxt::webpublication'] ?? [];
         return $flags && $flags === array_map(static fn(string $flag) => strtolower(trim($flag)), $parsed);
     }
 }

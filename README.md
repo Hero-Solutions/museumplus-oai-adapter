@@ -316,9 +316,11 @@ keuzelijst in `WebPublicationTxt`. Een gewijzigd of ontbrekend inventarisnummer
 of een gedeelde dataPID heeft geen invloed op deze beslissing.
 Voor `vkc` telt `VKC datahub`. Voor een museum telt `Extranet`.
 
-Een onzichtbaar object of een ontbrekende, lege of onbekende keuze blijft
-`unknown`. Enkel een aantoonbaar ingetrokken publicatie wordt
-`unpublished`. Een ongeldige batch of een fout bij EDB geeft HTTP 502.
+Een aanwezig, leeg veld `<WebPublicationTxt/>` bij het juiste museum betekent
+dat alle publicatievinkjes uitstaan. De adapter geeft dan `unpublished` voor
+zowel VKC als het museum. Ontbreekt het object of het veld, of is een keuze
+onbekend of onleesbaar, dan blijft de status `unknown`.
+Een ongeldige batch of een fout bij EDB geeft HTTP 502.
 De adapter wijzigt geen records bij deze controle.
 
 ## Configuratie en bewaren

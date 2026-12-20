@@ -103,7 +103,7 @@ $body = json_decode($response->getContent(), true, flags:JSON_THROW_ON_ERROR);
 check(!str_contains($response->getContent(), 'dataPid') && $body['set'] === 'vkc', 'Metadata leak.');
 check(array_column($body['records'], 'status') === [
     'published','unpublished','published','published','unpublished',
-    'unknown','unknown','unknown','unpublished','unpublished','unknown','unknown','unknown',
+    'unknown','unpublished','unknown','unpublished','unpublished','unknown','unknown','unknown',
 ], 'Incorrect VKC decisions: '.$response->getContent());
 [$method,$url,$options] = $requests[0];
 check($method === 'POST' && $url === 'https://museumplus.invalid/export' && $options['max_redirects'] === 0, 'Unsafe lookup.');
@@ -114,6 +114,22 @@ $upstream = '<ObjectList>'.objectXml(1,'VKC datahub').objectXml(2,'Extranet').ob
 $data = json_decode(callStatus([row(1),row(2),row(3)],'muzee','museum')->getContent(), true);
 check(array_column($data['records'], 'status') === ['unpublished','published','unpublished'], 'Wrong publication flag for the museum.');
 check(str_contains(end($db->queries)[0], 'publish_muzee'), 'Wrong snapshot field.');
+
+// MuseumPlus keeps the column when the last publication checkbox is cleared.
+$upstream = '<ObjectList>'.objectXml(1, null, '<WebPublicationTxt/>')
+    .objectXml(2, null, "<WebPublicationTxt> \n </WebPublicationTxt>")
+    .objectXml(3, 'VKC datahub|Extranet').objectXml(4, null)
+    .objectXml(5, null, '<WebPublicationTxt xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true"/>')
+    .objectXml(6, '', '<WebPublicationTxt/>').objectXml(7, null, '<WebPublicationTxt>&lt;webpublication/&gt;</WebPublicationTxt>')
+    .objectXml(8, null, '<WebPublicationTxt>&lt;broken&gt;</WebPublicationTxt>')
+    .objectXml(9, null, '<WebPublicationTxt><!-- omitted --></WebPublicationTxt>').'</ObjectList>';
+foreach (['vkc'=>'central', 'muzee'=>'museum'] as $set=>$account) {
+    $result = json_decode(callStatus(array_map('row', range(1, 10)), $set, $account)->getContent(), true);
+    check(array_column($result['records'], 'status') === [
+        'unpublished', 'unpublished', 'published', 'unknown', 'unknown',
+        'unknown', 'unknown', 'unknown', 'unknown', 'unknown',
+    ], "Only an explicitly empty publication field confirms full withdrawal for $set.");
+}
 
 $sharedPid = '<PIDsTxt>&lt;Digital_reference>&lt;digital_reference>https://museum.invalid/group&lt;/digital_reference>'
     .'&lt;digital_reference.description>datapid&lt;/digital_reference.description>&lt;/Digital_reference></PIDsTxt>';
