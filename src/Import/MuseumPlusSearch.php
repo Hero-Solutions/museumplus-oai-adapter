@@ -10,6 +10,7 @@ final class MuseumPlusSearch
 {
     public const FIELD_PATH = 'ObjWebPublicationGrp.WebPublicationVoc';
     public const ORG_FIELD_PATH = '__orgUnit';
+    public const ID_FIELD_PATH = '__id';
 
     /** @return list<string> */
     public static function parsePublicationIds(string $value): array
@@ -62,6 +63,7 @@ final class MuseumPlusSearch
     private static function validateIds(array $ids, string $fieldPath): array
     {
         [$pattern, $variable, $description] = match ($fieldPath) {
+            self::ID_FIELD_PATH => ['/^[1-9][0-9]{0,17}$/D', 'MuseumPlus object IDs', 'positive numeric IDs'],
             self::FIELD_PATH => ['/^[1-9][0-9]*$/D', 'MUSEUMPLUS_WEBPUBLICATION_IDS', 'positive numeric IDs'],
             self::ORG_FIELD_PATH => ['/^org_[0-9]+_[A-Za-z0-9_-]+$/D', 'MUSEUMPLUS_ORG_UNITS', 'organisation codes'],
             default => throw new RuntimeException('Unsupported MuseumPlus search field.'),

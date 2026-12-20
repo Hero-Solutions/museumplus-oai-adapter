@@ -26,5 +26,12 @@ services:
         arguments:
             $users: '%env(json:MUSEUMPLUS_OAI_USERS)%'
 
+    App\Import\PublicationStatus:
+        arguments:
+            $url: '%env(MUSEUMPLUS_EXPORT_URL)%'
+            $username: '%env(MUSEUMPLUS_USERNAME)%'
+            $password: '%env(MUSEUMPLUS_PASSWORD)%'
+            $timeout: '%env(int:MUSEUMPLUS_TIMEOUT_SECONDS)%'
+
     # add more service definitions when explicit configuration is needed
     # please note that last definitions always *replace* previous ones

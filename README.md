@@ -252,6 +252,33 @@ Heropbouwen gebruikt de opgeslagen vlaggen; wijzigingen in MuseumPlus vereisen
 een nieuwe import. De OAI-API meldt ingetrokken records niet als verwijderd:
 eerder doorgestuurde records verdwijnen hierdoor niet automatisch uit de Datahub.
 
+## Publicatiecontrole voor de Datahub
+
+`POST /api/v1/publication-status` gebruikt dezelfde HTTPS-aanmelding en
+setrechten als OAI. Stuur per set maximaal 100 unieke MuseumPlus-ID's met
+de lokale identiteit. Een fictieve aanvraag ziet er zo uit.
+
+```json
+{
+  "set": "vkc",
+  "records": [
+    {"id": "123", "museum": "muzee", "objectNumber": "A1", "dataPid": "https://museum.invalid/collection/work/data/A1"}
+  ]
+}
+```
+
+Het antwoord bevat enkel de set en per ID de status `published`,
+`unpublished` of `unknown`. Een actuele OAI-publicatie blokkeert wissen.
+Voor de overige ID's vraagt de adapter de objecten rechtstreeks op via
+`__id`, zonder publicatiefilter. Hij controleert het museum, het
+inventarisnummer, de dataPID en de volledige keuzelijst in `WebPublicationTxt`.
+Voor `vkc` telt `VKC datahub`. Voor een museum telt `Extranet`.
+
+Een onzichtbaar object of een ontbrekende, lege of onbekende keuze blijft
+`unknown`. Enkel een aantoonbaar ingetrokken publicatie wordt
+`unpublished`. Een ongeldige batch of een fout bij EDB geeft HTTP 502.
+De adapter wijzigt geen records bij deze controle.
+
 ## Configuratie en bewaren
 
 PHP 8.4+, Composer-afhankelijkheden en MySQL/MariaDB zijn nodig.

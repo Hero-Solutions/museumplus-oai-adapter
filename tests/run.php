@@ -5,7 +5,7 @@ declare(strict_types=1);
 // Separate PHP processes prevent shared fixtures/functions between suites.
 // These suites use local files and mocks, without the application kernel or .env.
 $suites = [
-    'import-schema',
+    'import-schema', 'publication-status',
     'search-filter', 'xml-fragments', 'export-format', 'profiles', 'source-fields',
     'reference-mapping', 'mapping-contracts', 'local-terms-material-display', 'raw-archive', 'rebuild-records', 'harvest-query', 'oai-profiles', 'import-resume',
 ];

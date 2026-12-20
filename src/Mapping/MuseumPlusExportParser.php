@@ -73,7 +73,7 @@ final class MuseumPlusExportParser
     /**
      * @return list<MuseumPlusParsedRecord>
      */
-    public function parse(string $xml, ?string $rawResponseId = null): array
+    public function parse(string $xml, ?string $rawResponseId = null, bool $strictBatch = false): array
     {
         $document = $this->loadDocument($xml);
 
@@ -82,6 +82,11 @@ final class MuseumPlusExportParser
         }
 
         $xpath = new DOMXPath($document);
+        if ($strictBatch && ($document->doctype || $xpath->evaluate(
+            'boolean(/*/*[local-name() != "Object"] | /*/text()[normalize-space()] | /*/*/*[local-name() = "error" or local-name() = "Error"])'
+        ))) {
+            throw new InvalidMuseumPlusResponse('Unexpected contents in MuseumPlus status response.', $xml);
+        }
         $objects = $xpath->query('/*[local-name() = "ObjectList"]/*[local-name() = "Object"]');
         $records = [];
 
