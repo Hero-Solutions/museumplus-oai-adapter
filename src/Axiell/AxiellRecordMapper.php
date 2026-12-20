@@ -33,7 +33,7 @@ final class AxiellRecordMapper
         $museum = $this->museumGroups->profile($record);
         $sourceInstitution = $this->first($record, 'Naam_bewaarinstelling::institution.name');
 
-        $this->addText($elements, 'object_number', $this->first($record, 'Objectnummer::object_number'));
+        $this->addText($elements, 'object_number', $record->objectNumber);
         $this->addText($elements, 'priref', $record->sourceIdentifier);
         $this->addNode($elements, 'institution.name', [
             AxiellElement::text('name', $museum === null ? $sourceInstitution : $this->museumGroups->name($museum)),
@@ -430,7 +430,7 @@ final class AxiellRecordMapper
                 continue;
             }
             foreach ($row['url'] as $url) {
-                $problem = $this->digitalReferenceValidator->problem($url, $description, $this->values($record, 'Objectnummer::object_number'));
+                $problem = $this->digitalReferenceValidator->problem($url, $description);
                 if ($problem !== null) {
                     $warnings[] = ['field' => 'Persistente_uri', 'message' => $description.': '.$problem];
                     continue;
@@ -467,7 +467,7 @@ final class AxiellRecordMapper
                 $type = $row['alternative_number.type'][0];
                 $valid = [];
                 foreach ($row['alternative_number'] as $url) {
-                    $problem = $this->digitalReferenceValidator->problem($url, $type, $this->values($record, 'Objectnummer::object_number'));
+                    $problem = $this->digitalReferenceValidator->problem($url, $type);
                     if ($problem !== null) {
                         $warnings[] = ['field' => 'Alternatief_nummer', 'message' => $type.': '.$problem];
                     } else {

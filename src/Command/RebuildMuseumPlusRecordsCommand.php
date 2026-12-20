@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Command;
 
+use App\Import\DataPidConflicts;
 use App\Import\MuseumPlusImportState;
 use App\Import\MuseumPlusRecordBuilder;
 use App\Import\RawResponseArchive;
@@ -162,6 +163,8 @@ final class RebuildMuseumPlusRecordsCommand extends Command
             if ($stored !== $sourceCount || (int) $this->connection->fetchOne('SELECT COUNT(*) FROM records_rebuild') !== $sourceCount) {
                 throw new RuntimeException('Rebuild count does not match the source. Current records were not replaced.');
             }
+
+            DataPidConflicts::resolve($this->connection, 'records_rebuild', $io->warning(...));
 
             // DDL runs outside batch transactions. Never reverse this swap on an error:
             // a lost response can mean the server has already published the new table.

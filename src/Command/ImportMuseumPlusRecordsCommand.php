@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Command;
 
+use App\Import\DataPidConflicts;
 use App\Import\MuseumPlusImportState;
 use App\Import\MuseumPlusRecordBuilder;
 use App\Import\MuseumPlusSearch;
@@ -243,6 +244,7 @@ final class ImportMuseumPlusRecordsCommand extends Command
             throw new RuntimeException('Import returned zero records. Refusing table swap.');
         }
 
+        DataPidConflicts::resolve($this->connection, self::IMPORT_TABLE, $io->warning(...));
         $progress->publish();
         $this->pruneRawResponses($io);
 

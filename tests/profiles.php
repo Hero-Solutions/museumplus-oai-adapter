@@ -141,7 +141,7 @@ check($selector->select(new RecordValues('test','LP000G03',$bothFlags + ['Naam_b
 check($selector->select($record('Unlisted museum','TEST',['Extranet','VKC datahub'])) === [], 'Unknown institution guessed from flags.');
 check($selector->select(new RecordValues('25842813','1949-AU-9-verso',[])) === [], 'Record override bypassed publication flags.');
 check($selector->select(new RecordValues('25842813','1949-AU-9-verso',$bothFlags)) === ['mskObj','vkc'], 'Locally verified record without institution lost.');
-check($selector->select(new RecordValues('25842813','NEW-NUMBER',$bothFlags)) === [], 'Record override survived an inventory change.');
+check($selector->select(new RecordValues('25842813','NEW-NUMBER',$bothFlags)) === ['mskObj','vkc'], 'Renumbering changed a configured museum assignment.');
 check($selector->select(new RecordValues('25842813','1949-AU-9-verso',$bothFlags + ['Naam_bewaarinstelling::institution.name'=>['Musea Brugge']])) === ['musea_brugge','vkc'], 'Record override replaced a current explicit institution.');
 
 [$x] = mapped(['MuseumTxt'=>'<institution.name>Groeningemuseum</institution.name>', 'CollectionTxt'=>'<collection>Groeningemuseum</collection><collection>Prenten</collection>'], AxiellProfile::Brugge);

@@ -11,7 +11,7 @@ return [
         ],
         'institutions' => ['Museum voor Schone Kunsten Gent', 'Sint-Baafskathedraal Gent', 'Sint-Niklaaskerk Willebroek', 'Voormalige collectie MSK Gent'],
         // Empty MuseumTxt in the supplied export; owner, collection and matching workPID all identify MSK.
-        'records_without_institution' => ['25842813' => '1949-AU-9-verso'],
+        'records_without_institution' => ['25842813'],
     ],
     'musea_brugge' => [
         'name' => 'Musea Brugge', 'org_prefix' => 'org_1_',

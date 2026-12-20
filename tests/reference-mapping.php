@@ -35,6 +35,19 @@ $pairedFields = [
     'content.motif.specific'=>['MotifSpecificTxt', null],
     'acquisition.method'=>['AcquisitionTxt', 'Acquisition_source'],
 ];
+$pid = 'https://muzee.be/collection/work/data/OLD-1';
+foreach ([AxiellProfile::Muzee, AxiellProfile::Vkc] as $profile) {
+    $renumbered = mapFixture(institution: 'Mu.ZEE, Kunstmuseum aan zee', profile: $profile, extraFields: [
+        'NumberTxt' => '<object_number>NEW-1</object_number><object_number>NEW-2</object_number>',
+        'PIDsTxt' => '<Digital_reference><digital_reference>'.$pid.'</digital_reference>'
+            .'<digital_reference.description>datapid</digital_reference.description></Digital_reference>',
+    ]);
+    check($renumbered->evaluate('count(/record/object_number)') === 1.0
+        && $renumbered->evaluate('string(/record/object_number)') === 'NEW-1'
+        && $renumbered->evaluate('string(/record/Digital_reference/digital_reference)') === $pid,
+        'Expected only the first inventory number and the unchanged dataPID in '.$profile->value);
+}
+
 foreach (AxiellProfile::cases() as $profile) {
     $x = mapFixture(profile: $profile);
     check($x->evaluate('string(/record/priref)') === '123', 'Wrong MuseumPlus ID in '.$profile->value);

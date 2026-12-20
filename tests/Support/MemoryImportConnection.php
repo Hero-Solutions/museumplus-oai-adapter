@@ -120,6 +120,21 @@ final class MemoryImportConnection extends Connection
 
     public function fetchAllAssociative(string $query, array $params = [], array $types = []): array
     {
+        if (preg_match('/^SELECT id, museumplus_id, object_number, oai_xml, oai_xml_native FROM (records_import|records_rebuild|records) WHERE (id > \? ORDER BY id LIMIT 100|museumplus_id IN \(\?\))$/', $query, $table)) {
+            $ids = is_array($params[0]) ? array_fill_keys($params[0], true) : null;
+            $rows = [];
+            $index = 0;
+            foreach ($this->tables[$table[1]] as $row) {
+                $row += ['id' => ++$index];
+                if ($ids === null ? $row['id'] > $params[0] : isset($ids[$row['museumplus_id'] ?? ''])) {
+                    $rows[$row['id']] = $row;
+                }
+            }
+            ksort($rows);
+
+            return $ids === null ? array_slice($rows, 0, 100) : array_values($rows);
+        }
+
         if (!str_starts_with($query, 'SELECT id, museumplus_id, museumplus_xml') || !preg_match('/FROM (records_import|records)\b/', $query, $table) || !str_contains($query, 'LIMIT 100')) {
             throw new RuntimeException('Unexpected source query: '.$query);
         }
@@ -173,6 +188,18 @@ final class MemoryImportConnection extends Connection
 
     public function update(string $table, array $data, array $criteria = [], array $types = []): int|string
     {
+        if (in_array($table, ['records_import', 'records_rebuild'], true)) {
+            $index = 0;
+            foreach ($this->tables[$table] as $key => $row) {
+                ++$index;
+                if (($row['id'] ?? $index) !== $criteria['id']) continue;
+                if ($row['museumplus_id'] === $this->failInsertId) throw new RuntimeException('Simulated staging update failure');
+                $this->tables[$table][$key] = array_replace($row, $data);
+
+                return 1;
+            }
+            throw new RuntimeException('Missing staging record.');
+        }
         if ($table === 'records') {
             foreach ($this->tables[$table] as $key => $row) {
                 if (($row['id'] ?? null) === $criteria['id']) {

@@ -39,9 +39,7 @@ final readonly class PublicationStatusController
         $ids = [];
         foreach ($rows as $row) {
             if (!is_array($row) || !is_string($row['id'] ?? null) || !preg_match('/^[1-9][0-9]{0,17}$/D', $row['id'])
-                || isset($ids[$row['id']]) || !is_string($row['museum'] ?? null)
-                || !is_string($row['objectNumber'] ?? null) || trim($row['objectNumber']) === ''
-                || !is_string($row['dataPid'] ?? null) || trim($row['dataPid']) === '') {
+                || isset($ids[$row['id']]) || !is_string($row['museum'] ?? null)) {
                 return new Response('', 400);
             }
             $museum = AxiellProfile::tryFrom($row['museum']);

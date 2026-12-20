@@ -104,6 +104,40 @@ function runImport(MemoryImportConnection $db, callable $factory, array $options
     return $requests;
 }
 
+$db = database();
+$pid = 'https://www.museabrugge.be/collection/work/data/OLD-1';
+$object = '<MuseumTxt>&lt;institution.name&gt;Musea Brugge&lt;/institution.name&gt;</MuseumTxt>'
+    .'<WebPublicationTxt>&lt;webpublication&gt;Extranet&lt;/webpublication&gt;</WebPublicationTxt>'
+    .'<PIDsTxt>'.htmlspecialchars('<Digital_reference><digital_reference>'.$pid.'</digital_reference><digital_reference.description>datapid</digital_reference.description></Digital_reference>', ENT_XML1).'</PIDsTxt>';
+$first = '<Object><ID>1</ID><NumberTxt>&lt;object_number&gt;OLD-1&lt;/object_number&gt;</NumberTxt>'.$object.'</Object>';
+$second = '<Object><ID>2</ID>'.$object.'</Object>';
+$firstVkc = str_replace('Extranet', 'VKC datahub', $first);
+$both = 'Extranet&lt;/webpublication&gt;&lt;webpublication&gt;VKC datahub';
+$secondBoth = str_replace('Extranet', $both, $second);
+$unpublished = str_replace('Extranet', 'Europeana', $first);
+foreach ([
+    // Source records, expected museum owner, expected VKC owner.
+    'inventory match' => [$firstVkc.$secondBoth, null, 1],
+    'disjoint views' => [$firstVkc.$second, null, 1],
+    'museum only' => [$first.$secondBoth, 1, null],
+    'neither view' => [$unpublished.$secondBoth, 2, 2],
+    'return after withdrawal' => [$firstVkc.$secondBoth, 2, 2],
+    'previous owner absent' => [$first, 1, null],
+    'previous owner returns' => [$secondBoth.$firstVkc, null, 1],
+] as $scenario => [$objects, $museumOwner, $vkcOwner]) {
+    $requests = runImport($db, static fn () => new MockResponse('<ObjectList>'.$objects.'</ObjectList>'), display: $display);
+    check(count($requests) === 1, 'Unexpected additional MuseumPlus lookup for '.$scenario);
+    foreach (['oai_xml_native' => $museumOwner, 'oai_xml' => $vkcOwner] as $column => $owner) {
+        $ids = [];
+        foreach ($db->tables['records'] as $row) {
+            if (str_contains($row[$column] ?? '', $pid)) $ids[] = (int) $row['museumplus_id'];
+        }
+        check($ids === ($owner === null ? [] : [$owner]), 'Wrong dataPID owner in '.$column.' for '.$scenario);
+    }
+}
+check(str_contains($display, 'Shared dataPID'), 'Import did not report the shared dataPID.');
+echo "PASS: one dataPID owner across museum and VKC, automatic transfer after full withdrawal, no extra requests\n";
+
 function noFetch(): MockResponse
 {
     throw new LogicException('No HTTP request should be made.');

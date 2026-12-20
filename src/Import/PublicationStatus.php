@@ -28,7 +28,7 @@ final readonly class PublicationStatus
     }
 
     /**
-     * @param list<array{id:string, museum:string, objectNumber:string, dataPid:string}> $rows
+     * @param list<array{id:string, museum:string}> $rows
      * @return list<array{id:string, status:string}>
      */
     public function check(string $set, array $rows): array
@@ -36,7 +36,7 @@ final readonly class PublicationStatus
         // The current OAI snapshot can only veto a removal. Absence proves nothing.
         $column = Record::PUBLICATION_COLUMNS[$set];
         $published = $this->connection->fetchAllAssociative(
-            "SELECT museumplus_id, set_spec, object_number FROM records WHERE $column = 1 AND museumplus_id IN (?)",
+            "SELECT museumplus_id, set_spec FROM records WHERE $column = 1 AND museumplus_id IN (?)",
             [array_column($rows, 'id')],
             [ArrayParameterType::STRING],
         );
@@ -45,7 +45,7 @@ final readonly class PublicationStatus
         foreach ($published as $record) {
             $id = $record['museumplus_id'];
             $row = $pending[$id] ?? null;
-            $statuses[$id] = $row && $record['set_spec'] === $row['museum'] && $record['object_number'] === $row['objectNumber']
+            $statuses[$id] = $row && $record['set_spec'] === $row['museum']
                 ? 'published' : 'unknown';
             unset($pending[$id]);
         }
@@ -56,7 +56,7 @@ final readonly class PublicationStatus
                 if (!isset($pending[$id]) || isset($statuses[$id])) {
                     throw new RuntimeException('Unexpected or duplicate object in MuseumPlus batch.');
                 }
-                $statuses[$id] = $this->status($record, $pending[$id], $set);
+                $statuses[$id] = $this->status($record, $pending[$id]['museum'], $set);
             }
         }
 
@@ -86,26 +86,16 @@ final readonly class PublicationStatus
         return $this->parser->parse($xml, strictBatch: true);
     }
 
-    private function status(MuseumPlusParsedRecord $record, array $expected, string $set): string
+    private function status(MuseumPlusParsedRecord $record, string $museum, string $set): string
     {
         $values = $record->values;
-        if ($values->invalidFragments || $this->selector->museumProfile($values)?->value !== $expected['museum']
-            || ($values->valuesByPath['Objectnummer::object_number'] ?? []) !== [$expected['objectNumber']]
+        if ($this->selector->museumProfile($values)?->value !== $museum
+            || array_intersect(['MuseumTxt', 'Naam_bewaarinstelling', '__orgUnit', 'WebPublicationTxt'], array_column($values->invalidFragments, 'field'))
             || count($values->valuesByPath['Naam_bewaarinstelling::institution.name'] ?? []) > 1
-            || count($values->valuesByPath['__orgUnit'] ?? []) > 1) {
+            || count($values->valuesByPath['__orgUnit'] ?? []) > 1
+            || !$this->completeFlags($record)) {
             return 'unknown';
         }
-        $pids = [];
-        $group = 'Persistente_uri::Digital_reference';
-        foreach ($values->groupsByPath[$group] ?? [] as $reference) {
-            $types = $reference[$group.'/digital_reference.description'] ?? [];
-            if (!in_array('datapid', $types, true)) continue;
-            if ($types !== ['datapid']) return 'unknown';
-            array_push($pids, ...($reference[$group.'/digital_reference'] ?? []));
-        }
-        if ($pids !== [$expected['dataPid']]) return 'unknown';
-
-        if (!$this->completeFlags($record)) return 'unknown';
 
         return in_array($set, $this->selector->select($values), true) ? 'published' : 'unpublished';
     }

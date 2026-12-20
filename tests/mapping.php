@@ -95,33 +95,28 @@ echo "PASS: public location labels retained, packaging excluded, no fallback to 
 
 $references = '';
 foreach (['id' => 'workpid', 'data' => 'datapid', 'representation' => 'representationpid'] as $route => $label) {
-    foreach (['BMV_07098', 'BMV_09102'] as $number) {
-        $references .= '<Digital_reference><digital_reference>https://www.museabrugge.be/collection/work/'.$route.'/'.$number.'</digital_reference><digital_reference.description>'.$label.'</digital_reference.description></Digital_reference>';
-    }
+    $references .= '<Digital_reference><digital_reference>https://www.museabrugge.be/collection/work/'.$route.'/BMV_07098</digital_reference><digital_reference.description>'.$label.'</digital_reference.description></Digital_reference>';
 }
 [$x, $warnings] = mapped([
     'Objectnummer' => '<object_number>BMV.09102</object_number>',
     'PID' => 'https://id.erfgoeddata.be/ark:/23947/another-identity',
     'Persistente_uri' => $references,
 ]);
-check($x->evaluate('count(/record/Digital_reference)') === 3.0, 'Valid references not retained or wrong references published.');
-check(count($warnings) === 3 && str_contains($warnings[0]['message'], 'BMV_07098'), 'Wrong PID and related links not reported.');
-check($x->evaluate('count(/record/Digital_reference[contains(digital_reference,"BMV_07098")])') === 0.0, 'Foreign work links retained.');
+check($warnings === [], 'Renumbering caused a PID warning.');
+check($x->evaluate('count(/record/Digital_reference[contains(digital_reference,"BMV_07098")])') === 3.0, 'Original PIDs lost after renumbering.');
 check($x->evaluate('count(/record/Digital_reference[contains(digital_reference,"ark:")])') === 0.0, 'ARK substituted for existing work identity.');
 $validator = new DigitalReferenceValidator();
 foreach ([
-    ['https://www.museabrugge.be/collection/work/id/2022_GRO0993_II', 'workpid', ['2022.GRO0993.II']],
-    ['https://muzee.be/collection/work/id/MZ_1', 'workpid', ['MZ/1']],
-    ['https://mskgent.be/collection/work/id/1920-A', 'workpid', ['OTHER', '1920-A']],
-    ['https://identifiers.invalid/opaque-123', 'workpid', ['1920-A']],
-] as [$url, $label, $numbers]) {
-    check($validator->problem($url, $label, $numbers) === null, 'Matching or unverifiable identifier was changed.');
+    ['https://www.museabrugge.be/collection/work/id/2022_GRO0993_II', 'workpid'],
+    ['https://muzee.be/collection/work/id/MZ_1', 'workpid'],
+    ['https://mskgent.be/collection/work/id/1920-A', 'workpid'],
+    ['https://identifiers.invalid/opaque-123', 'workpid'],
+] as [$url, $label]) {
+    check($validator->problem($url, $label) === null, 'Valid identifier rejected.');
 }
-check($validator->problem('https://mskgent.be/collection/work/data/1920-A', 'workpid', ['1920-A']) !== null, 'Wrong PID type accepted.');
-check($validator->problem('https://muzee.be/collection/work/id/MZ000470', 'workpid', ['MZ000470a-b']) !== null, 'Possible parent-work PID accepted as verified identity.');
-check($validator->problem('not a URL', 'workpid', ['1920-A']) !== null, 'Invalid URL accepted.');
-check($validator->problem('https://collectie.museabrugge.be/collection/work/id/BMV_27595', 'datapid', ['BMV.27616']) !== null, 'Wrong historical Bruges link accepted.');
-echo "PASS: foreign work/data/representation identifiers omitted and reported; aliases and opaque identifiers retained; no invented PID\n";
+check($validator->problem('https://mskgent.be/collection/work/data/1920-A', 'workpid') !== null, 'Wrong PID type accepted.');
+check($validator->problem('not a URL', 'workpid') !== null, 'Invalid URL accepted.');
+echo "PASS: work, data and representation PIDs survive renumbering, invalid links rejected\n";
 
 $mskPid = 'https://mskgent.be/collection/work/id/1920-A';
 $mskFields = [
@@ -132,12 +127,13 @@ $mskFields = [
 [$x] = mapped($mskFields);
 check($x->evaluate('string(/record/Alternative_number[alternative_number.type="workpid"]/alternative_number)') === $mskPid, 'MSK DataHub workPID field absent.');
 $mskFields['Alternatief_nummer'] = '<Alternative_number><alternative_number>'.$mskPid.'</alternative_number><alternative_number.type>workpid</alternative_number.type></Alternative_number>'
-    .'<Alternative_number><alternative_number>https://mskgent.be/collection/work/id/OTHER</alternative_number><alternative_number.type>workpid</alternative_number.type></Alternative_number>';
+    .'<Alternative_number><alternative_number>https://mskgent.be/collection/work/data/OTHER</alternative_number><alternative_number.type>workpid</alternative_number.type></Alternative_number>';
 [$x, $warnings] = mapped($mskFields);
 check($x->evaluate('count(/record/Alternative_number[alternative_number.type="workpid"])') === 1.0 && count($warnings) === 1, 'MSK workPID duplicated or unvalidated alternative PID retained.');
 $mskFields['Objectnummer'] = '<object_number>NEW-NUMBER</object_number>';
 [$x] = mapped($mskFields);
-check($x->evaluate('count(/record/Alternative_number[alternative_number.type="workpid"])') === 0.0, 'Rejected workPID leaked through the MSK compatibility field.');
+check($x->evaluate('count(/record/Alternative_number[alternative_number.type="workpid"])') === 1.0, 'MSK workPID duplicated or lost after renumbering.');
+check($x->evaluate('string(/record/Alternative_number[alternative_number.type="workpid"]/alternative_number)') === $mskPid, 'Original MSK workPID changed.');
 echo "PASS: both MSK DataHub mappings receive the same validated workPID without duplicates or rejected aliases\n";
 
 $common = [

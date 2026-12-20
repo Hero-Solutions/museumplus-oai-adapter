@@ -86,6 +86,10 @@ zie je enkel de sets die aan het account zijn toegekend.
 
 De `priref` is in alle sets het MuseumPlus-ID van het object. Een wijziging
 van het inventarisnummer of de bewaarinstelling verandert dit nummer niet.
+In de Adlib-XML staat alleen het eerste niet-lege `object_number` uit MuseumPlus.
+De volgorde in de bron bepaalt de keuze, ook als de PID nog een oud nummer bevat.
+De adapter controleert de URL en het type van de verwijzing. Alleen bij
+een gedeelde dataPID kan het inventarisnummer de doorslag geven.
 
 | Set | Identifier |
 | --- | --- |
@@ -112,6 +116,43 @@ Start daarna per set een volledige ophaling. De adapter biedt geen aliassen
 voor oude nummers en meldt de vervallen identifiers niet als verwijderd.
 Controleer afnemers die de adapter-ID zelf bewaren. De Datahub-fixes blijven
 de publieke LIDO-identifiers uit de dataPID afleiden.
+
+### Gedeelde dataPID's
+
+De adapter kiest vóór de tabelwissel één werk per dataPID voor de musea en
+VKC samen. Dezelfde dataPID mag in beide Datahubs voorkomen als hij bij
+hetzelfde MuseumPlus-ID hoort. HTTP en HTTPS leveren dezelfde sleutel op.
+De publicatievlaggen blijven bepalen waar het werk mag verschijnen.
+
+1. Gebruikt nog maar één gepubliceerd werk de dataPID, dan krijgt dat werk
+   de verwijzing. Een correctie in MuseumPlus werkt zo bij de volgende import.
+2. Bij meerdere werken behoudt de enige eerdere eigenaar de dataPID zolang
+   hij die nog gebruikt en bij het museum of VKC gepubliceerd wordt.
+3. Anders vergelijkt de adapter het deel na `/collection/work/data/` met
+   het eerste niet-lege inventarisnummer van elke kandidaat. Hij decodeert
+   de URL en accepteert ook de schrijfwijze met underscores voor schuine
+   strepen en in Brugge ook voor punten en spaties. Hoofdletters en
+   voorloopnullen tellen mee. Bij precies één match krijgt dat werk de PID.
+4. Bij nul of meerdere matches laat de adapter de gedeelde verwijzing bij
+   alle kandidaten weg.
+
+Als A de dataPID enkel bij VKC gebruikt, kan B diezelfde dataPID dus ook
+bij het museum niet gebruiken. Verdwijnt A uit beide publicaties, dan kan
+B de dataPID overnemen. Komt A later terug terwijl B de PID nog gebruikt,
+dan behoudt B de voorrang.
+
+De adapter baseert deze keuze op de nieuwe en de vorige export. Hij doet
+geen extra MuseumPlus-aanvragen. Een overgeslagen bronrecord kan daardoor
+hetzelfde effect hebben als een volledig gedepubliceerd werk. Deze keuze
+staat los van de afzonderlijke wiscontrole van de Datahub.
+
+De bron-XML, het MuseumPlus-ID en de publicatievlaggen blijven behouden.
+Zonder dataPID kan de Datahub-fix voor dat werk geen publieke sleutel afleiden.
+
+Het importlog vermeldt bij `Shared dataPID` de PID, de betrokken ID's
+en de beslissing. Controleer de koppelingen in MuseumPlus. Zodra de PID
+uniek is, gaat hij bij de volgende import automatisch mee. De adapter
+raadpleegt hiervoor geen Datahub.
 
 ### Mapping
 
@@ -256,13 +297,13 @@ eerder doorgestuurde records verdwijnen hierdoor niet automatisch uit de Datahub
 
 `POST /api/v1/publication-status` gebruikt dezelfde HTTPS-aanmelding en
 setrechten als OAI. Stuur per set maximaal 100 unieke MuseumPlus-ID's met
-de lokale identiteit. Een fictieve aanvraag ziet er zo uit.
+hun museumcode. Een fictieve aanvraag ziet er zo uit.
 
 ```json
 {
   "set": "vkc",
   "records": [
-    {"id": "123", "museum": "muzee", "objectNumber": "A1", "dataPid": "https://museum.invalid/collection/work/data/A1"}
+    {"id": "123", "museum": "muzee"}
   ]
 }
 ```
@@ -270,8 +311,9 @@ de lokale identiteit. Een fictieve aanvraag ziet er zo uit.
 Het antwoord bevat enkel de set en per ID de status `published`,
 `unpublished` of `unknown`. Een actuele OAI-publicatie blokkeert wissen.
 Voor de overige ID's vraagt de adapter de objecten rechtstreeks op via
-`__id`, zonder publicatiefilter. Hij controleert het museum, het
-inventarisnummer, de dataPID en de volledige keuzelijst in `WebPublicationTxt`.
+`__id`, zonder publicatiefilter. Hij controleert het museum en de volledige
+keuzelijst in `WebPublicationTxt`. Een gewijzigd of ontbrekend inventarisnummer
+of een gedeelde dataPID heeft geen invloed op deze beslissing.
 Voor `vkc` telt `VKC datahub`. Voor een museum telt `Extranet`.
 
 Een onzichtbaar object of een ontbrekende, lege of onbekende keuze blijft

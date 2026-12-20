@@ -52,17 +52,14 @@ $controller = new PublicationStatusController(new BasicAuth($access), new Public
 
 function row(int $id): array
 {
-    return ['id'=>(string)$id, 'museum'=>'muzee', 'objectNumber'=>'O-'.$id, 'dataPid'=>'https://muzee.be/collection/work/data/O-'.$id];
+    return ['id'=>(string)$id, 'museum'=>'muzee'];
 }
 
 function objectXml(int $id, ?string $flags, string $extra = ''): string
 {
     $field = static fn(string $name, string $value): string => "<$name>".htmlspecialchars($value, ENT_XML1)."</$name>";
     $xml = '<Object><priref>'.$id.'</priref>'
-        .$field('NumberTxt', '<object_number>O-'.$id.'</object_number>')
-        .$field('MuseumTxt', '<institution.name>Mu.ZEE, Kunstmuseum aan zee</institution.name>')
-        .$field('PIDsTxt', '<Digital_reference><digital_reference>'.row($id)['dataPid'].'</digital_reference>'
-            .'<digital_reference.description>datapid</digital_reference.description></Digital_reference>');
+        .$field('MuseumTxt', '<institution.name>Mu.ZEE, Kunstmuseum aan zee</institution.name>');
     if ($flags !== null) {
         $content = '';
         foreach ($flags === '' ? [] : explode('|', $flags) as $flag) $content .= "<webpublication>$flag</webpublication>";
@@ -90,21 +87,23 @@ foreach ([[], [row(1),row(1)], [['id'=>'1"/>']+row(1)], array_map('row',range(1,
 }
 check(!$db->queries && !$requests, 'Rejected requests touched a data source.');
 
-$db->published = [['museumplus_id'=>'1','set_spec'=>'muzee','object_number'=>'O-1']];
+$db->published = [['museumplus_id'=>'1','set_spec'=>'muzee']];
 check(callStatus([row(1)])->getStatusCode() === 200 && !$requests, 'Published items should need no direct lookup.');
+check(!str_contains($db->queries[0][0], 'object_number'), 'Publication lookup still needs inventory metadata.');
 $upstream = '<ObjectList>'.objectXml(2,' Extranet ').objectXml(3,'VKC datahub').objectXml(4,'Extranet|VKC datahub')
     .objectXml(5,'Europeana').objectXml(6,null).objectXml(7,'').objectXml(8,'other').objectXml(9,'Extranet')
     .objectXml(10,'Extranet').objectXml(11,'Extranet').objectXml(12,'Extranet','<priref>9</priref>').'</ObjectList>';
 $rows = array_map('row', range(1,13));
-$rows[8]['dataPid'] .= '-changed';
-$rows[9]['objectNumber'] .= '-changed';
+$rows[8]['dataPid'] = 'https://museum.invalid/old';
+$rows[9]['objectNumber'] = 'old';
 $rows[10]['museum'] = 'mskObj';
 $response = callStatus($rows);
 check($response->getStatusCode() === 200 && $response->headers->hasCacheControlDirective('no-store'), 'Expected a private response.');
 $body = json_decode($response->getContent(), true, flags:JSON_THROW_ON_ERROR);
 check(!str_contains($response->getContent(), 'dataPid') && $body['set'] === 'vkc', 'Metadata leak.');
 check(array_column($body['records'], 'status') === [
-    'published','unpublished','published','published','unpublished',...array_fill(0,8,'unknown'),
+    'published','unpublished','published','published','unpublished',
+    'unknown','unknown','unknown','unpublished','unpublished','unknown','unknown','unknown',
 ], 'Incorrect VKC decisions: '.$response->getContent());
 [$method,$url,$options] = $requests[0];
 check($method === 'POST' && $url === 'https://museumplus.invalid/export' && $options['max_redirects'] === 0, 'Unsafe lookup.');
@@ -115,6 +114,17 @@ $upstream = '<ObjectList>'.objectXml(1,'VKC datahub').objectXml(2,'Extranet').ob
 $data = json_decode(callStatus([row(1),row(2),row(3)],'muzee','museum')->getContent(), true);
 check(array_column($data['records'], 'status') === ['unpublished','published','unpublished'], 'Wrong publication flag for the museum.');
 check(str_contains(end($db->queries)[0], 'publish_muzee'), 'Wrong snapshot field.');
+
+$sharedPid = '<PIDsTxt>&lt;Digital_reference>&lt;digital_reference>https://museum.invalid/group&lt;/digital_reference>'
+    .'&lt;digital_reference.description>datapid&lt;/digital_reference.description>&lt;/Digital_reference></PIDsTxt>';
+$upstream = '<ObjectList>'.objectXml(14, 'Extranet', $sharedPid)
+    .objectXml(15, 'VKC datahub', $sharedPid.'<NumberTxt>&lt;object_number>NEW&lt;/object_number></NumberTxt>')
+    .objectXml(16, 'Extranet', '<PIDsTxt>&lt;broken></PIDsTxt><NumberTxt>&lt;broken></NumberTxt>')
+    .objectXml(17, 'Extranet', '<MuseumTxt>&lt;broken></MuseumTxt>').'</ObjectList>';
+$data = json_decode(callStatus([row(14), row(15), row(16), row(17)])->getContent(), true);
+check(array_column($data['records'], 'status') === ['unpublished', 'published', 'unpublished', 'unknown'],
+    'Publication status must depend on MuseumPlus ID, museum and publication flags.');
+
 foreach (['<error/>', '<ObjectList>', '<ObjectList>'.objectXml(1,'Extranet').'<error/></ObjectList>',
     '<ObjectList>'.objectXml(2,'Extranet').'</ObjectList>',
     '<ObjectList>'.str_repeat(objectXml(1,'Extranet'),2).'</ObjectList>'] as $upstream) {

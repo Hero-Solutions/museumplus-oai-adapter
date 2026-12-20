@@ -21,7 +21,7 @@ final readonly class MuseumPlusRecordBuilder
 
     public function mappingVersion(): string
     {
-        return 'profiles-20261217-iconclass:'.$this->publicationSelector->fingerprint();
+        return 'profiles-20261220-global-data-pid:'.$this->publicationSelector->fingerprint();
     }
 
     /** @param (callable(array{field: string, message: string}): void)|null $onWarning

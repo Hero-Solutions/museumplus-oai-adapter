@@ -185,7 +185,7 @@ check(!str_contains($output, 'invalid field fragments') && $db->tables['records_
 fwrite(STDOUT, "PASS: repaired text is retained, reported separately and never written back to records_import\n");
 
 $row = sourceRow(1);
-$fragment = htmlspecialchars('<Digital_reference><digital_reference>https://www.museabrugge.be/collection/work/id/INV-2</digital_reference><digital_reference.description>workpid</digital_reference.description></Digital_reference>', ENT_QUOTES | ENT_XML1, 'UTF-8');
+$fragment = htmlspecialchars('<Digital_reference><digital_reference>https://www.museabrugge.be/collection/work/data/INV-2</digital_reference><digital_reference.description>workpid</digital_reference.description></Digital_reference>', ENT_QUOTES | ENT_XML1, 'UTF-8');
 $row['museumplus_xml'] = str_replace('</Object>', '<Persistente_uri>'.$fragment.'</Persistente_uri></Object>', $row['museumplus_xml']);
 $db = database([$row]);
 $saved = $db->tables['records_import'];
@@ -193,6 +193,22 @@ $output = runRebuild($db);
 check(str_contains($output, 'MuseumPlus 1 (INV-1), field Persistente_uri') && str_contains($output, '1 mapping warnings'), 'PID omission not reported by rebuild.');
 check(!str_contains($db->tables['records']['current:1']['oai_xml'], 'INV-2') && $db->tables['records_import'] === $saved, 'Bad PID survived or source evidence changed.');
 fwrite(STDOUT, "PASS: rejected PID reported with object identity, omitted from output, preserved in source\n");
+
+$rows = [sourceRow(1), sourceRow(2)];
+$rows[0]['museumplus_xml'] = str_replace('</Objectnummer>', '&lt;object_number&gt;INV-2&lt;/object_number&gt;</Objectnummer>', $rows[0]['museumplus_xml']);
+foreach ($rows as $i => $row) {
+    $rows[$i]['museumplus_xml'] = str_replace('</Object>', '<PIDsTxt>'.str_replace('workpid', 'datapid', $fragment).'</PIDsTxt></Object>', $row['museumplus_xml']);
+}
+$db = database($rows);
+$output = runRebuild($db);
+check(str_contains($output, 'Shared dataPID'), 'Rebuild failed to report the shared dataPID.');
+foreach ($db->tables['records'] as $row) {
+    $matches = $row['museumplus_id'] === '2';
+    check(str_contains($row['oai_xml_native'], 'datapid') === $matches && str_contains($row['oai_xml'], 'datapid') === $matches,
+        'Only the first inventory number may break the tie in a rebuild.');
+    check(str_contains($row['museumplus_xml'], 'datapid'), 'Rebuild changed the source.');
+}
+echo "PASS: rebuild assigns a shared PID by the first inventory number only\n";
 
 // A completed full import leaves its source in records and empties records_import.
 $db = database([]);

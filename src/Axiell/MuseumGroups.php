@@ -35,8 +35,7 @@ final class MuseumGroups
         $institution = trim($record->valuesByPath['Naam_bewaarinstelling::institution.name'][0] ?? '');
         if ($institution === '') {
             foreach ($this->groups as $set => $group) {
-                if (isset($group['records_without_institution'][$record->sourceIdentifier])
-                    && $group['records_without_institution'][$record->sourceIdentifier] === $record->objectNumber) return AxiellProfile::from($set);
+                if (in_array($record->sourceIdentifier, $group['records_without_institution'] ?? [], true)) return AxiellProfile::from($set);
             }
         }
         foreach ($this->groups as $set => $group) if (in_array($institution, $group['institutions'], true)) return AxiellProfile::from($set);
